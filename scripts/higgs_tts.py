@@ -60,6 +60,12 @@ def main():
                                            "audio_placeholder_positions": pos}}
 
     jobs = [j for j in spec["jobs"] if not os.path.exists(j["out"])]   # resumable
+    if jobs:
+        # warm-up, thrown away (user 06.12.2026): the first batch after the model loads gave the worst takes
+        params = copy.deepcopy(list(engine.default_sampling_params_list))
+        params[0].seed = 1
+        engine.generate([prompt(jobs[0]["text"])], params, use_tqdm=False)
+        print("warm-up done", flush=True)
     for seed in sorted({j["seed"] for j in jobs}):
         batch = [j for j in jobs if j["seed"] == seed]
         params = copy.deepcopy(list(engine.default_sampling_params_list))

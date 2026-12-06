@@ -8,6 +8,7 @@ and number, so a later run overwrites nothing. Edit "text" in manifest.json alon
 """
 import argparse
 import json
+import re
 import os
 
 import dub
@@ -45,7 +46,9 @@ def main():
         if say != m["say"]:
             m["say"], m["takes"] = say, []
         stem = "%07d" % (m["start"] * 100)
-        first = sum(n.startswith(stem) for n in os.listdir(takes))
+        # after the highest take on disk, never 0 (user 06.12.2026: the first take is thrown away)
+        ks = [int(n[len(stem) + 1:-4]) for n in os.listdir(takes) if re.match(re.escape(stem) + r"_\d+\.wav$", n)]
+        first = max(ks + [0]) + 1
         for k in range(first, first + a.takes):
             f = os.path.join(takes, "%s_%d.wav" % (stem, k))
             # take number k picks the seed, so a later round never repeats an earlier take

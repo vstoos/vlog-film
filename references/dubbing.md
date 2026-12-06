@@ -81,6 +81,11 @@ Higgs traps found while wiring it in:
   wrong sentences (every take flagged, score 0.1). higgs_tts.py sorts by the request id's index.
 - The pipeline's sampling has a fixed seed (42), so repeated takes of a line were identical;
   higgs_tts.py sets the seed per batch (take k of every line: seed 7 + k; regen 100 + k).
+- The first take is thrown away, always (user 06.12.2026). Across 101 dub dirs the first take (seed 7, the
+  first batch after the model loads) was flagged 10.8 % against 6.0-6.6 % for takes 1-2, and the user heard most
+  artefacts in it. Since then: higgs_tts.py runs a throw-away warm-up line first; gen writes takes 1..N (seeds 8+,
+  no *_0.wav); dub_regen numbers after the highest take on disk, never 0; mix never picks a *_0.wav while the
+  sentence has another take (older dirs). When the user listens to alternatives, start from take 2.
 - The HTTP server (`vllm serve ... --omni`) started in WSL but refused every connection, even from
   WSL itself; the offline engine has no network and works.
 - A root-owned `~/.cache/huggingface/hub/.locks` in WSL broke downloads: give each venv its own HF_HOME.

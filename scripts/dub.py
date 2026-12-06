@@ -200,9 +200,11 @@ def gen(a):
     manifest, jobs = [], []
     for i, (s, e, text) in enumerate(sents):
         say = speakable(text, a.lang)
-        files = [os.path.join(a.out, "takes", "%03d_%d.wav" % (i, k)) for k in range(a.takes)]
-        # Higgs takes one seed per batch, so take k of every line shares seed 7 + k
-        jobs += [(say, f, 1000 * i + k if a.engine == "chatterbox" else 7 + k) for k, f in enumerate(files)]
+        # no take 0 (user 06.12.2026: "ignore the first take always"): across 101 dub dirs the first take
+        # (seed 7, the first batch after the model loads) was flagged 10.8 % against 6.0-6.6 % for takes 1-2
+        files = [os.path.join(a.out, "takes", "%03d_%d.wav" % (i, k)) for k in range(1, a.takes + 1)]
+        # Higgs takes one seed per batch, so take k of every line shares seed 7 + k (8, 9, 10 ...)
+        jobs += [(say, f, 1000 * i + k if a.engine == "chatterbox" else 7 + k) for k, f in zip(range(1, a.takes + 1), files)]
         manifest.append({"start": s, "end": e, "text": text, "say": say, "takes": files})
     # the manifest first: an interrupted Higgs run is resumed by running gen again (finished takes are kept)
     json.dump(manifest, open(os.path.join(a.out, "manifest.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -470,7 +472,9 @@ def mix(a):
     free = a.start
     timing = []   # (cue start, start lateness, end past the last cue's end)
     glitches = []
-    bests = [max(m["takes"], key=lambda f: take_rank(f, m)) for m in man]
+    # a first take (*_0.wav, made before 06.12.2026) is never chosen while the sentence has another (user 06.12.2026)
+    bests = [max([f for f in m["takes"] if not f.endswith("_0.wav")] or m["takes"], key=lambda f: take_rank(f, m))
+             for m in man]
     takes = [load(f) for f in bests]
     talk = talk_mask(orig, osr)
 
