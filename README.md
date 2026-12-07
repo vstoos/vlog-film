@@ -87,6 +87,12 @@ python setup/install_skill.py      # make the skill visible to Claude Code, Code
 macOS / Linux it prints the commands for system programs instead of running them. Already have a
 Python with these packages? `python setup/setup.py --python <path-to-python>`.
 
+Optional: **footage search**, a text search over your whole footage archive ("charging at Ionity in winter",
+"where did I say the diesel cost 900"), with local models (Mistral Multimodal Embed and EmbeddingGemma 2,
+both Apache-2.0). `python setup/setup.py --install --with-media-search [--media-search <folder>]` creates its
+own venv (about 5 GB). You build the index afterwards; on a large archive this takes hours of GPU and disk
+time. See `references/media_search.md`.
+
 ### Where each agent looks for skills
 
 `install_skill.py` links the repository into every one of these that exists, so `git pull` updates
@@ -158,6 +164,7 @@ scripts/transcribe_*.py  WhisperX word-timed transcripts (whole clips, short win
 scripts/make_subs.py     subtitles from the finished film
 scripts/make_thumb.py    thumbnail with headline
 scripts/timeline.py      film time <-> source clip time, chapters
+scripts/media_search/    optional footage search: inventory, indexer, speech, search, control
 scripts/media_server.py  read-only phone viewer for renders (also: github.com/vstoos/media-server)
 scripts/scan_meta.py, contact_sheet.py, roll_lr.py, vfconfig.py
 references/              project template, the Yaris example, lessons learned, YouTube notes, route map

@@ -113,6 +113,9 @@
   compositing in Python frame by frame (decode again, blur under the mask, pipe to the encoder).
 - How bad: high for any variable-rate source (privacy); iPhone clips looked right so far.
 - Note: the check frames come from the detection pass, so they cannot show this; check the output file.
+- Also on an iPhone clip (19.11.2026, FSD crash film, IMG_9087: portrait, rotation -90, 30 fps, handheld,
+  plates close up): the blur sat beside the plate on several frames, and a sharp Manitoba plate at 6.5-8.5 s
+  got no box at all (missed detection). Worked around with hand-blurred stills; not fixed.
 
 ## Tesla dash-cam telemetry (SEI) is not in the skill yet
 
@@ -195,7 +198,7 @@
 - Where: scripts/dub.py load().
 - How found: the user heard both on 10.11.2026; RMS of the takes showed speech 0.35 s past the cut.
 - Fixed 10.11.2026: the cut waits for 100 ms under -30 dB of the take's peak, at most 0.45 s more (a longer
-  run is the model running on). Older dubs: remix; `C:/Data/helm-video/shorts/tools/tail_gain.py <dub_dir>`
+  run is the model running on). Older dubs: remix; `C:/Data/helm2-video/tools/tail_gain.py <dub_dir>`
   lists the lines the old cut chopped.
 - How bad: medium-high for published dubs; only listening finds it.
 
@@ -207,6 +210,57 @@
 - How found: Helm 2 build 3, 11.11.2026; frames at 0:40, 1:27, 2:15, 2:35, 3:59, 8:38, 23:31 looked fine.
 - How bad: low, but a false alarm costs a frame check each render. Idea: flag only near-flat frames (low
   U/V spread, signalstats UDIF/VDIF or YHIGH-YLOW) or long runs.
+
+## Upload checklist misses ads and dub-track language
+- What: after the GLC v12 upload (13.11.2026) the user had to turn ads on by hand in Studio, and in Studio
+  uploaded the EN dub onto the Polish track by mistake (fixed it themselves). Both happen in Studio; the
+  Data API cannot set monetization or audio tracks, so the skill never mentions them.
+- Where: SKILL.md, the YouTube upload section (yt_upload.py usage).
+- How found: user report, 13.11.2026.
+- How bad: medium: a film without ads loses its first-day revenue; a wrong dub track goes unnoticed.
+  Idea: end every upload with a short Studio checklist for the user: Monetization on, each audio track
+  dragged onto the right language (file names say .pl / .en), then play 5 s of each track in the player.
+
+## The wait-for-a-free-3090 loop cannot see a hardware video render
+- What: `higgs_run.sh` waits for the 3090 before starting Higgs, judging "free" from
+  `memory.used < 1500` MiB and `utilization.gpu < 15`. Those two numbers cannot see an
+  NVENC encode: hardware encoding runs on the encoder block, not the shaders, so a 4K
+  export sits at near-zero compute utilisation and holds only ~1-2 GB. Measured on
+  14.11.2026: a 4K hevc_nvenc render showed `utilization.encoder` 100% while
+  `utilization.gpu` read 7%. So the loop can declare the card free and start a dub on top
+  of a running export.
+- Where: `C:\Data\voice-lab\higgs_run.sh`, the `while [ $free -lt 2 ]` loop (same shape in
+  the other run_higgs scripts).
+- How found: while adding video/speech workload reporting to the slot manager
+  (`C:\Data\llm-slot-manager`, branch media-workloads, 14.11.2026). The loop itself is
+  otherwise RIGHT -- Higgs does need the card, so waiting for it is correct behaviour, and
+  an earlier draft of that work wrongly called the whole loop counterproductive.
+- How bad: low-to-medium, and intermittent by nature -- it only bites when a render and a
+  dub are queued close together, which is exactly what happens on a finishing day. The
+  failure is not loud: the encode slows or the dub's allocation fails, rather than anything
+  saying why.
+- Idea: add `utilization.encoder` and `utilization.decoder` to the same
+  `--query-gpu` call the loop already makes (they cost nothing there) and require both to
+  be 0. Do NOT switch to `nvidia-smi dmon` or `encodersessions` for this: they are
+  streaming monitors that do not terminate, and they wake the idle 3090 from ~13 W to
+  ~113 W. Better still, once the slot manager grows a headroom endpoint (its own BACKLOG
+  has the entry), replace the loop with one curl against it.
+- Not in scope: nothing about `gpu_memory_utilization` or the KV cache size. The ~20.4 GiB
+  the deploy profile reserves is not to be trimmed -- that question was raised and closed
+  on 14.11.2026.
+
+## STT scripts do not report how much audio they transcribed
+- What: the slot manager (`C:\Data\llm-slot-manager`) wants the minutes of audio WhisperX processed per run, to show
+  "N minutes transcribed" and the avoided cost (OpenAI Whisper $0.006/min). It sees only the pid, and a WhisperX command
+  line names a folder, not a media file. Proposed shape (the slot manager's): `C:\Data\vlog-film\.stt\<pid>.json`
+  `{"pid", "script", "started", "updated", "audio_seconds", "clips", "done"}`, written at the first clip, updated per clip,
+  "done": true at the end, NOT deleted on exit (the slot manager prunes). audio_seconds = len(audio) / 16000 after
+  whisperx.load_audio. Best as one helper in vfconfig.py called from each site.
+- Where: transcribe_all.py:40, transcribe_window.py, make_subs.py:31, make_short.py:133, dub_check.py:144, dub.py
+  (each calls whisperx.load_audio).
+- How found: request from the Slot manager session, 14.11.2026 ("V.Stus has asked me to request a change").
+- How bad: low. The dashboard works without it (shows GPU seconds instead). Do it when no dub/render is running:
+  these scripts are in use by the Helm 2 work.
 
 ## Build TeslaCam films from the user's own notes (teslacam-viewer)
 
@@ -223,6 +277,32 @@
   because the scenes were picked by detectors, not by the person who was there.
 - How bad: medium. Needed before the next TeslaCam build; the user is reselecting scenes with the viewer now.
 
+## filmkit cannot cut sound and picture of a talk range apart
+
+- What: for talk where the face is not on screen (charging, the road), the user wants jump cuts on the
+  speech in the audio only, and the picture picked separately for meaning (charger screen, plugging in),
+  without getting into the car and other empty moments (user rule, 15.11.2026, now in SKILL.md).
+  filmkit cuts audio and video of a talk range together, so today it is done by hand: concat the speech
+  audio, concat chosen picture pieces, mux to film/<clip>_split.mov, put it in as a "keep" range.
+- Where: scripts/filmkit.py, the "talk" item. Idea: an option on a talk range, e.g.
+  (clip, a, b, {"picture": [(clip, from_s, len_s), ...]}) where filmkit cuts the audio as usual and
+  fills the kept length with the listed picture pieces (stretching or trimming the last one).
+- How found: user request, 15.11.2026 (Helm 2 review).
+- How bad: medium: every film has charging stops filmed this way; by hand it is about 15 min per scene.
+
+## dub_check misses a dropped last word or two, and ranks the full take below the cut one
+- What: Helm 2 EN dub 4:22, "I started charging through elo.city": two takes ended at "through" (2 of 10 words
+  missing, under the max(2, 30%)=3 threshold, so no "missing" flag, score 0.9); the complete take was heard as
+  "EloCity" and compare() counted that as 2 missing + 1 extra, score 0.857. take_rank picked a cut take. Same
+  pattern at PL 13:06 ("najtaniej" lost) and EN 1:22 ("kilometres" lost). The user heard it; the checks said clean.
+- Where: scripts/dub_check.py compare() and the flag rules (around line 155); scripts/dub.py take_rank().
+- Idea: (1) flag "tail" when the last 1-2 wanted words are not in the heard text (Higgs stopping early is the
+  common failure, and it is the end of the sentence that matters most); (2) in compare(), also match with spaces
+  and dots removed, so "EloCity" = "elo city" = "elo.city"; (3) same for spelling variants (kilometers/kilometres,
+  Przemysl/Pshemishl from say.json): compare against both text and say, keep the better.
+- How found: user listening to the Helm 2 EN dub, 15.11.2026.
+- How bad: medium: lost words in a dub are exactly what the checks exist for, and the user finds them by ear.
+
 ## burn_in.py: two runs at once in the same folder swap their captions
 - What: caption() writes its text files as <folder>/b0, b1 ... (scripts/burn_in.py:253, name "b%d"), shared by
   every burn_in run whose output is in that folder. Two runs in parallel overwrite each other's text.
@@ -230,3 +310,242 @@
   the Brno caption of IMG_8057. Re-running alone fixed it.
 - Fix: name the files after the output ("<out stem>_b%d"), as arrow_png already does.
 - How bad: low, but silent: the wrong caption is only seen on a check frame.
+
+## transcribe_all.py runs out of GPU memory when the 3090 is shared or on the 6 GB card
+- What: transcribe_all.py hardcodes compute_type "float16" and batch_size 16. On 18.11.2026 the 3090 had
+  17-23 GB taken by other sessions, so WhisperX died with "CUDA failed with error out of memory" after
+  7 clips; on the RTX 3060 Laptop (6 GB, nothing else on it) float16/batch 16 and int8_float16/batch 4
+  also failed. int8_float16 + batch_size 1 on the 3060 finished (one more OOM, then a resume pass).
+  transcribe_window.py (float16, batch 8) also OOMs on the 3060 on a 28 s window; int8_float16 + batch 1 works.
+  The coordinator's rule (gpu_queue.md) sends windows to the 3060, so this matters for every review round.
+  The README's "Weaker hardware" advice cannot be applied without editing the script.
+- Where: transcribe_all.py:29 (compute_type) and :41 (batch_size); same pattern likely in
+  transcribe_window.py and make_subs.py.
+- Fix idea: read "whisper_compute_type" and "whisper_batch" from config/env (VF_...), and on an OOM
+  free the cache, halve the batch and retry the clip instead of exiting.
+- How found: Lyriq project (C:/Data/lyriq-video), 18.11.2026; workaround was a scratch copy of the script.
+- How bad: medium. The script is resumable, but each crash costs a model reload and a manual restart.
+
+## VF_GPU means a different card in dub_check.py than in transcribe_all.py
+- What: vfconfig.cuda_index() returns VF_GPU as is, but only transcribe_all.py (line 13) and
+  encode_slots() set CUDA_DEVICE_ORDER=PCI_BUS_ID. dub_check.py (and other WhisperX users that do not
+  set it) run in CUDA's default FASTEST_FIRST order, where 0 = RTX 3090 and 1 = RTX 3060 - the reverse
+  of nvidia-smi. So `VF_GPU=1 dub_check.py` (meant: 3090) loads large-v3 on the 6 GB 3060 and dies with
+  "CUDA failed with error out of memory" after ~190 takes, while gpu_slot holds the 3090 idle.
+- Fix idea: set os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID") at import of vfconfig.py, so
+  every script agrees with nvidia-smi numbering.
+- How found: C-HR UA dub (D:/Data/chr-ua-video/dub_pl), 19.11.2026; VF_GPU=0 worked.
+- How bad: medium. Silent wrong-card use, OOM crashes, and other sessions' jobs on the 3060 get hit.
+
+## rotation -180 iPhone clip comes out upside down (PORTRAIT_BAND 0.0 workaround)
+
+- What: IMG_9085 (FSD crash film, 19.11.2026), 1920x1080 with display matrix rotation=-180. With the
+  documented workaround PORTRAIT_BAND {"clip": 0.0}, render_portrait() made a _land.mov that is upside
+  down (screen text and the car on the display upside down). The user saw it on v1 at ~3:55-4:30.
+- Where: scripts/filmkit.py rotated() / render_portrait(): a 180 rotation needs no crop or band, only
+  hflip,vflip (or nothing, if ffmpeg autorotate already did it - it evidently did not here).
+- Workaround used: film/IMG_9085_upright.mov = _land.mov with hflip,vflip, set in CLIP_SRC.
+- How bad: medium. Silent, and it reaches the viewer unless someone watches the whole film.
+- Update (same day): it is per clip, not a fixed filmkit rule. IMG_9080 (also rotation -180) is stored
+  upside down and plain ffmpeg autorotate makes it upright; IMG_9085 is stored upright with a wrong -180
+  tag (phone pointed down at the screen). Check one frame of every rotated clip; the Lyriq film used the
+  same PORTRAIT_BAND 0.0 workaround and should be checked the same way.
+
+## dub_check misses background noise in Higgs takes (C-HR UA dub, 20.11.2026) (fixed 21.11: "noise" flag in dub_check.py)
+What: Higgs sometimes renders a take with background babble, thumps or a "radio station" voice under
+clean speech. dub_check.py only compares ASR text, so these takes pass with score 1.0 and no flags; the
+user heard five of them (4:27, 5:04, 14:53, 15:16, 15:58 in CHR_dub_uk).
+How found: the 10th-percentile frame level (50 ms RMS) of the bad takes was -34..-44 dB against a
+median of -49.5 dB for all 1356 takes; every reported spot was such a take.
+Fix idea: in dub_check.py add a "noise" flag when that floor is above -45 dB (one-off script used:
+C:/Data/chr-ua-video... D:/Data/chr-ua-video/dub_pl/chk/floor_all.py). Severity: medium, every Higgs dub.
+
+## dub.py mix ducks the film's music under the talk: YouTube removes the dub track
+- What: `bed()` (scripts/dub.py ~line 385) ducks the whole original track 28 dB under the talk, music included, and
+  `insert_gain()` rescales the inserts; the final linear loudnorm moves everything again. YouTube (21.11.2026) removed
+  the Helm 2 EN/PL dub tracks: "different copyright content than the original audio track". Under the talk the music
+  was about 14 dB quieter than in the film (the music lead/tail overlaps at every insert), in the inserts +1.3 dB.
+- Workaround used: C:/Data/helm2-video/tools/rebed.py. It renders the music track alone from the .mlt (melt, V track
+  hide="both"), fits it to the film with a 1 s local gain (the film's loudnorm is not linear), and rebuilds
+  new = dub/L + film*(g_new - g_old) + M*(1 - g_new). The music then matches the film within 0.6 dB and the inserts within 0.1 dB.
+  There is no loudnorm afterwards, so the dubs come out at -16..-19 LUFS.
+- Fix: in mix(), take a music stem (from the .mlt or project MUSIC) at full film level under the talk, keep the inserts
+  at 0 dB, and skip the final loudness gain (or apply it to the voice only).
+- Also affected: every Short dub made by make_short + dub.py mix (L-series, A1-A3) if the Short has music under the talk.
+- 21.11 (user): YouTube approved the rebuilt Helm 2 EN dub (music kept at the film level), so the rebed fix is confirmed. The L-series Short dubs are still the old ducked mixes.
+- Severity: high. A dub track with this bed is removed after upload.
+- 22.11 (Novigrad film): rebed.py measures the music lag but never applies it. The melt music stem ran 240 samples (5 ms) off
+  the film, the global music gain came out negative (-0.42) and the local fit nan. It also crashed in proj() when the film length
+  is not a multiple of 0.1 s (IndexError, boolean mask 3840 samples short). Fixed in a copy, C:/Data/novigrad-video/tools/rebed.py
+  (np.roll by -lag, then refit G; pad the mask): music then matched the film within 0.2 dB under talk and 0.1 dB in inserts.
+  The fix in mix() should align the stem the same way. Severity: high for any film where the stem is off by a few ms.
+
+- make_short.py words() runs WhisperX large-v3 float16 on the 3060 Laptop (6 GB) and dies with "CUDA failed with
+  error out of memory" (Lyriq Shorts, 21.11.2026, 3 of 3 runs). Workaround used: build <spec>.words.json from the
+  clip transcripts through the Short's .mlt (timeline.entries) before running make_short. Fix: fall back to
+  int8_float16 / smaller batch on small cards, or build words from transcripts by default. Medium.
+
+## dub.py mix: preview.mp4 fails on an H.264 source (22.11.2026, OBD UA dub)
+- Where: scripts/dub.py mix(), the last ffmpeg call (about line 536): `-c:v copy -tag:v hvc1` is hard-coded.
+- What: with an H.264 film (a yt-dlp download of an old video, D:/Data/obd-ua-video/src/obd_ru.mkv) ffmpeg stops:
+  "Tag hvc1 incompatible with output codec id 27 (avc1)", so mix() raises after dub.wav is already written.
+- Impact: low. dub.wav is fine; only the preview mp4 and the final "done" line are missing, and the traceback
+  looks like a failed mix. Fix: set the tag only when the source codec is hevc (ffprobe), or drop -tag:v for h264.
+
+## Pinned-comment job hangs forever when the token has expired (found 23.11.2026)
+
+- What: `yt_upload.service()` (scripts/yt_upload.py:170) reacts to `invalid_grant` by opening a browser login and waiting. Inside the unattended Task Scheduler job "YouTube pinned comments" (C:\Data\vlog-film\scripts\yt_comment.py) nobody answers, so the run never ends; every later daily run fails (LastTaskResult 1) while the first one is still alive.
+- How we know: run.log ends at 18.11 17:20 "Token refresh failed ... logging in again."; two yt_comment.py processes from 18.11 17:20:01 still alive on 23.11; 7 public videos from 18-22.11 got no channel comment.
+- Fix idea: a `--no-login` / non-interactive flag for scheduled jobs that exits with an error (and a line in checklist.md for the user) instead of opening the browser; Task Scheduler "stop task if runs longer than 1 hour".
+- How bad: high for the channel: comments silently stop for days whenever the 7-day Testing-mode token expires.
+
+## 2026-11-23 (Lyriq dubs)
+
+- **gpu_slot runs `bash` as WSL bash.** `gpu_slot.py run 3090 "<job>" -- bash script.sh` started WSL's bash
+  (C:/Windows/System32/bash.exe comes first on the Windows PATH), so a Git-bash dub script failed at once.
+  Workaround: pass Git bash's full path, `GB="$(cygpath -m "$(which bash)")"; gpu_slot.py run ... -- "$GB" script.sh`.
+  Fix: document it in references/dubbing.md, or make gpu_slot resolve `bash` to Git bash. Low severity, costs a retry.
+- **Zero-shot Higgs voices (no reference, `build_prompt(text)`, a synthetic voice for a second speaker) are
+  often flagged noise by dub_check**: Lyriq Vova lines, 1/3 to 1/2 of takes, even with a clean -76 dB
+  reference built from the chosen zero-shot sample; 2 regen rounds left 5 (en) / 8 (pl) of 37 sentences
+  without a clean take. Tool: D:/Data/lyriq-video/dub/tools/zero_shot.py (needs a __main__ guard: vLLM spawn
+  re-imports it). Worth checking whether the flags are real noise or a dub_check threshold tuned on the
+  user's own voice. Medium: the second-speaker path is not in dubbing.md yet.
+
+## dub_check.py does not flag a take that drops the sentence's last words (23.11.2026, diesel-cro)
+- Where: scripts/dub_check.py (the "missing" flag / score threshold).
+- How we know: diesel-cro EN sentence at 9:07 ("...as there's a hundred kilowatt Orlen charger."): takes 086_0 and 086_1
+  were heard as ending at "a hundred" / "100 kilowatt" (last two words gone), score 0.83/0.84, flags [] -- passed as clean,
+  the mix used one, and the user heard "charger" cut off.
+- Fix idea: flag "missing" when the last 1-2 words of the expected text are not in "heard", regardless of the overall score.
+- How bad: medium; a cut-off sentence end reaches the user and only their ear catches it.
+
+## dub_check noise window limit too lax (23.11.2026)
+- scripts/dub_check.py NOISE_WINDOW = -33 dBFS: Helm L10 PL takes with a 2 s-window floor of -37..-44 dBFS passed as clean, the user heard wind/handling noise and clicks under the voice. A -46 limit (helm2-video/tools/prune_floor.py) caught them; most clean takes sit at -50..-62. Consider lowering NOISE_WINDOW to about -46 (check false positives on old dubs first). Medium: every dub so far may carry such takes.
+
+## Dub bed ducks copyrighted background that is not the film's music (24.11.2026, diesel-cro RNzxHT2SEAM)
+- What: after the rebed fix (music at film level) YouTube still removed the EN/PL tracks: "different copyright content
+  than the original audio track". The music matched within 1 dB; the remaining difference was the film's own non-voice
+  sound under the talk, 28 dB down in the dub (dub.py bed `--bed original`). At the Orlen petrol stations (IMG_8060,
+  IMG_8069) that background is tonal like music (HPSS harmonic share ~0.48, chroma peak 4.2-4.7, as the score itself),
+  most likely the station radio.
+- Workaround: C:/Data/diesel-cro-video/tools/keep_bed.py keeps film - music - demucs vocals at the film level in given
+  windows (or the whole film), so only the original voice is ducked. Result: YouTube accepted the EN v2 track (Audio: Published, 24.11), PL v2 processing.
+- Fix idea: in mix(), duck only the demucs vocals, keep the rest of the film at its level; or at least flag clips with
+  tonal non-voice background (petrol stations, shops, radio in the car) before the mix.
+- How bad: high; the track is removed after upload and the film may have to move its date.
+
+## 24.11.2026 - two Helm Shorts uploaded with audio language en-US
+L10 DmEiPXuwKSk and L11 g2SMtWmpM0Q had snippet.defaultAudioLanguage "en-US" (metadata uk). YouTube then
+labeled the Ukrainian voice "English (original)", auto-dubbed it into ~20 languages from the EN subtitles,
+and left no Ukrainian track; our EN track could not be added. Fixed by the coordinator (defaultAudioLanguage
+-> uk). Cause not traced: check how the shorts3 batch was uploaded (yt_upload.py --lang / audio language)
+so new uploads always send defaultAudioLanguage = the spoken language. Severity: medium (mislabels the
+original for all viewers). Found by the user in Studio Languages.
+Likely cause (Helm session, 24.11): not the upload. upload_l_shorts.py passes --lang uk and yt_upload.py sets
+defaultLanguage and defaultAudioLanguage from it. On 23.11 exactly these two videos got a description edit
+(Higgs credit line) from a one-off script whose videos.update snippet kept title/description/categoryId/tags/
+defaultLanguage but NOT defaultAudioLanguage; videos.update replaces the whole snippet, so the omitted field was
+reset. The script is fixed (keeps defaultAudioLanguage). Rule for any snippet update: copy defaultAudioLanguage
+too, as yt_upload.do_locs does.
+- **keep_bed.py crashes on a window that starts at 0** (C:/Data/diesel-cro-video/tools/keep_bed.py:58,
+  `w[i - ramp:i] = np.linspace(...)` with i < ramp gives an empty slice). Lyriq 24.11: ran it with 0.55-928.4 instead
+  of 0-929. Fix: clamp the ramp slices to [0, n]. Also: it writes peaks to 0 dBFS (no limiter); Lyriq needed an
+  alimiter at -1 dBFS afterwards. Low severity.
+
+## 24.11.2026 - keep_bed.py crashes on a window that starts at 0 s
+C:/Data/diesel-cro-video/tools/keep_bed.py: a window beginning at 0.0 s breaks its fade-in ramp (Lyriq film run
+crashed; worked with 0.55-928.4 s). Fix the ramp for a window at the file start, then move keep_bed into the
+skill scripts so mix() keeps the whole non-voice bed by default. Severity: low (workaround: start at ~0.5 s).
+
+## dub_check drop_tail() cuts real last words, and PL numbers keep the nominative after prepositions (26.11.2026, return2025)
+- drop_tail (scripts/dub_check.py:79): when the last word is a name or a number WhisperX mishears ("Wien Stadlau" ->
+  "Winsta Blau", "per kilometer"), the text without it scores the same, so the word is cut as a run-on and "heard"
+  is the cut text: no flag. The user heard EN 6:17 "Stadlau", 6:36 "Supercharger", 8:33 "per kilometer" missing; the
+  words were in the takes (raw WhisperX). Workaround: C:/Data/return2025-video/dubfix/cut_tails.py + fix_tails.py
+  (re-hear takes whose end is 0.4 s+ before the file end) and verify_voice.py (last word of every sentence in voice.wav).
+  Fix idea: never drop a tail that holds the text's last wanted word in the full-take hearing.
+- PL say: num2words gives the nominative after do/z/przy/w ("do sto procent", "z cztery procent", "w dwa tysiące
+  dwadzieścia pięć roku"); the user hears it. Fixed by hand in dub_pl/manifest.json (dubfix/pl_cases.py). Fix idea: a
+  case pass for PL numbers after prepositions in dub.speakable, or a list to review before gen.
+- How bad: high for both: only the user's ear finds them today.
+
+## yt_upload --dry-run does not catch "<" / ">" in descriptions (29.11.2026, Return2025)
+- scripts/yt_upload.py: YouTube rejects a description with "<" or ">" (HTTP 400 invalidDescription) at the
+  start of the upload; the dry-run said "all files found". Seen with "Ostrava 3 -> 95 %" in all three
+  description files. Fix: in check/dry-run, reject or replace < and > in --desc and every --loc description
+  (and titles). Low severity: nothing goes up, the run just fails after auth.
+
+## speakable_uk(): numbers come out in the wrong case and clock times are not handled (found 30.11.2026, Pula 2023 UA dub)
+- Where: scripts/dub.py speakable_uk() (~line 107).
+- What: num2words(lang="uk") gives the nominative cardinal and the unit is fixed: "42%" -> "сорок два відсотків",
+  "54 км" -> "п'ятдесят чотири кілометрів", "з 38%" -> "з тридцять вісім відсотків"; "6:52" / "22.10" are read as
+  two bare numbers; "Вт·год/км", "кВт", "км/год" inside a phrase are left as symbols.
+- Workaround used: a second subtitle file for the dub with every number written out by hand in the right case
+  (D:/pula2023-dub/film.uk.dub.srt, built by D:/pula2023-dub/tools/uk_text.py, DUB dict); brand names via say.json.
+- Fix idea: agreement of the unit with the number (1 / 2-4 / 5+), clock times as ordinals ("о шостій п'ятнадцять"),
+  kW / Wh/km words; cases after prepositions still need a human, so keep a "dub text" column.
+- Severity: medium; every Ukrainian dub of a film with numbers.
+
+## filmkit jump cuts drop real words where WhisperX squeezed the word times (2026-11-30, Pula 2023 v2)
+- What: filmkit cuts every pause > GAP_CUT (0.7 s) inside a talk range on the transcript's word times
+  (filmkit.py ~404-419). WhisperX often squeezes numbers and fast words into a few ms and leaves the real speech
+  as a "pause", so the jump cut removes it. check_cuts.py does not see it (it only checks range edges).
+- Evidence: Pula 2023 v2, heard in the finished film: "192 км [за годину 29]", "там до [88 чи 87 відсотків]"
+  -> "до 80", "[2]31 кілометр" -> "31", "Різниця [між] Better Road Planner", "трасу, [там були] повільні".
+  Tools that found them: D:/pula2023-video/film_check/gaps.py (RMS voice inside every cut-out piece) +
+  gaps_tr.py (WhisperX on each voiced piece) + rehear_film.py (WhisperX on the film at those joints).
+- Fix idea: before a gap cut, check the source audio level in the gap (voice within ~14 dB of the clip's speech
+  level for > 0.25 s = do not cut, or re-align that window); and make check_cuts.py report voiced cut-outs.
+- Severity: high; numbers are the point of these films and they are what gets lost.
+- Update 2026-11-30 (Pula 2023 v3): the same squeeze also breaks range EDGES (00:40, 02:58, 05:21 cut a word).
+  Partly addressed: scripts/edge_check.py re-hears every edge, and SKILL.md step 4 now says to run it. Still
+  open: the gap cuts inside ranges (above), and auto-choosing the edge (word times stay unreliable, so the
+  check flags and lists text, a human/Claude chooses).
+
+## 03.12.2026 - English subtitles must go to en-US, the upload helper sends "en"
+What: user rule (3.12): English subtitles go to "English (United States)" (en-US), never plain "en".
+scripts/yt_upload.py cmd_upload/do_captions upload whatever key --sub gives (usually "en"), and do_captions
+treats en and en-US as one base language, so a later en-US upload only replaces the "en" track.
+Result on 3.12: S3 v6 GfiO-aPczco and A1 v2 lsoUtbwN-yI got a separate "English" row next to "English (United
+States)" in Studio Languages; the user deleted the extra row by hand.
+Fix idea: in cmd_upload, when --loc has en-US (or by default), map --sub en=... to en-US. Severity: low, manual
+clean-up each upload.
+
+## 3.12.2026 - keep_bed for films may carry the same music fragments as A1v2 had
+- What: C:/Data/diesel-cro-video/tools/keep_bed.py (used for Helm 2 PL, 24.11) builds bedx = film - M - vocals, with vocals = demucs of the finished film (music included). On A1v2 (Short) the same idea left music bits in antiphase under the talk, heard by the user as "turning a radio dial" (fixed in C:/Data/helm2-video/tools/rebed_short.py by separating the music-free land track).
+- How we know: A1v2 old bed correlated -0.2..-0.5 with the music, 7-15 dB louder than the clean bed.
+- Severity: medium. Helm 2 PL is accepted on YouTube; nobody has complained, but it is worth a listen. A fix for films needs a music-free stem of the film's audio (render without music) before demucs.
+
+## 3.12.2026 - dub_check misses a loud tail after the last word (Higgs "burp", second voice)
+- What: C:/Data/vlog-film/scripts/dub_check.py passed A1v2 EN takes 002_0 ("...tickets back.") and 005_0 ("A detour in Warsaw.") with no flags, though both end in a sound after the last word at -20 dB that keeps rising to the file end. The user heard it as a "burp" and a female voice saying something like "sorrow". dub.py take_rank then preferred them as the shortest clean takes.
+- How to find: WhisperX the take; energy (50 ms frames) after the last word's end. Clean takes fall to -50..-60 dB; bad ones stay above about -30 dB or rise at the end (script: scratchpad tails.py of the 3.12 session; logic is about 10 lines).
+- Fix idea: a 'tail' flag in dub_check when the energy after the last aligned word stays within ~25 dB of the voice for more than 150 ms, except where the last word is a number (alignment of digits fails).
+- Severity: high for every Higgs dub, since the user caught it by ear after the checks had passed.
+
+- **yt_upload cannot declare synthetic content.** (06.12.2026, Return2025 K1v2) A Short with a Higgs line in the user's voice
+  needs "altered or synthetic content: yes"; yt_upload.py (status block near line 334) never sets status.containsSyntheticMedia,
+  so it is a manual Studio step. Add a --synthetic flag. Low severity.
+
+- **dub take choice can prefer a cut-off take.** (06.12.2026, Return2025 K1v2 PL) Sentence "Tak, 2:44 czy 2:43, dojechaliśmy do
+  domu." : takes 001_1/001_2 stopped after "druga 43" (no "dojechaliśmy do domu", flags []) and scored 0.842, the full take 001_0
+  scored 0.818 (clock read back as "2.44"), so mix chose a cut take; the pipeline reported "0 flags". Caught only by WhisperX on the
+  final track. Fix idea: dub_check should flag a take whose heard text misses the last words of the sentence ("truncated"), and
+  score should weight the sentence's ending. Medium: a whole clause silently missing from a published dub.
+
+## 6.12.2026 - footage search in the distribution (done 6.12, follow-ups left)
+
+- Done 6.12 (user: "так, зроби"): scripts/media_search/ (inventory, indexer, speech, search, control, ms_common), the
+  settings come from config.json (media_search, media_roots, media_skip_dirs, media_projects, media_workers_per_disk),
+  the GPU is picked by free memory (vfconfig.cuda_index), `setup.py --install --with-media-search` creates the venv,
+  setup/requirements_media.txt, references/media_search.md, README. Both models are Apache-2.0.
+  Tested on 3 clips in a scratch index: index, search, auto-pause during a melt render, pause/resume.
+- Left:
+  - setup.py --with-media-search has not been tried on a clean machine (venv install of ~5 GB).
+  - The user's live copy D:\media-search still runs its own scripts. Switching it to the skill's copy needs
+    "media_roots": ["G:\\", "F:\\", "E:\\", "C:\Users\vstoo\Videos"] (old preference order) and
+    "media_projects" set in config.json first.
+  - The model repo changed on HF on 6.12. The weights are the same, the code is new, and the embeddings match
+    (cos 0.9999999). With HF_HUB_OFFLINE=1 an incomplete new snapshot fails with "Can't load image processor".
+    The fix is to run once online.
+- How bad: low.

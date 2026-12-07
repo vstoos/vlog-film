@@ -12,7 +12,11 @@ spec: {"broll": [[second, length, picture, second in the picture, speed?, {optio
                                              # a landscape picture starts full frame, shrinks into a w-wide 16:9
                                              # box (white edge) after `shrink` s, so the speaker shows beside it,
                                              # and grows back to full frame `grow` s before its end; "auto" puts a
-                                             # 800-px box at the top on the free side of the face
+                                             # 800-px box at the top on the free side of the face;
+                                             # {"opacity": 0.8}: the frame shows through the picture
+                                             # (ScanMyTesla panels, user 18.11.2026);
+                                             # {"side": "left"/"right"}: a portrait picture on that edge instead of
+                                             # the free side of the face (no face, a screen to keep in view)
        "zoom": [[start, end, factor?], ...],  # punch-in on the speaker's face for an emphasised phrase
                                              # (default 1.15, eased in and out in 0.35 s; [s, e, f, 0]: hard cut)
        "captions": [[second, length, title, subtitle, "top"?], ...],   # "top": band at the top
@@ -22,6 +26,8 @@ spec: {"broll": [[second, length, picture, second in the picture, speed?, {optio
        "subscribe": [at, ...],              # the animated subscribe banner (subscribe.py) on the speaker's own
                                              # call: at = clip second of the word "subscribe" (the cursor clicks the
                                              # button on it), or [that second, second of the word "bell"]
+       "clock": {"start": "<creation time, ISO with offset>", "ranges": [[a, b]]?, "side": "auto"?},
+                                             # time of day in a top corner (clock_overlay.py)
        "lang": "pl", "onscreen": "<project>/subs/onscreen.json"}   # optional: captions in a second language
 Second language: each caption text found in "onscreen" ({"text": {"pl": ...}}) or in "tr" ({"text": "..."})
 is shown in that language too: a title alone with its translation as the second line, a title with a
@@ -252,13 +258,15 @@ def plan(clip, broll):
     portrait one ends replaces it without fading."""
     port = [(s, s + n) for s, n, pic, *_ in broll if portrait(pic)]   # (options dicts ride in *_)
     out = []
-    for s, n, pic, *_ in broll:
+    for s, n, pic, *rest in broll:
         if not portrait(pic):
             out.append(((True, True), 0))
             continue
         w, h = size(pic)
+        pw = round(w * H / h)
         fades = (not any(abs(e - s) < 0.5 for _, e in port), not any(abs(b - s - n) < 0.5 for b, _ in port))
-        out.append((fades, side_x(clip, s, n, round(w * H / h))))
+        side = next((o.get("side") for o in rest if isinstance(o, dict)), None)   # {"side": "left"/"right"}
+        out.append((fades, 0 if side == "left" else W - pw if side == "right" else side_x(clip, s, n, pw)))
     return out
 
 
@@ -336,7 +344,7 @@ def muted(clip, out_wav, mute, floor=0.03, ramp=0.005):
 
 
 def burn(clip, out, broll=(), captions=(), start=None, length=None, mute=(), arrows=(), tr=None,
-         subscribe=(), lang=None, zoom=()):
+         subscribe=(), lang=None, zoom=(), clock=None):
     """Write `out`: `clip` with the b-roll and captions burnt in at its own seconds, sound copied (or with
     the `mute` moments silenced, see muted()). arrows: keyframe lists from track(), an arrow whose tip
     follows them (fading in and out). start/length render only that window (a test); the items keep
@@ -355,6 +363,8 @@ def burn(clip, out, broll=(), captions=(), start=None, length=None, mute=(), arr
         i += 1   # input number: only the pictures inside the window are inputs
         args, f = pic_input(i, s, n, pic, at, *rest, fades=fades)
         inputs += args
+        if "opacity" in opt:   # {"opacity": 0.8}: the picture lets the frame show through (alpha * opacity)
+            f = f[:-len("[b%d];" % i)] + ",format=yuva444p10le,lut=a='val*%s'[b%d];" % (opt["opacity"], i)
         graph.append(f)
         if "pip" in opt:
             graph.append(pip_filter(clip, i, s, n, opt))
@@ -385,7 +395,33 @@ def burn(clip, out, broll=(), captions=(), start=None, length=None, mute=(), arr
         inputs += ["-i", sb.banner(folder, lang, bell=bell)]
         graph.append(sb.graph(i, s, prev, "v%d" % i, bell))
         prev = "v%d" % i
-    tail = "[%s]" % prev + "".join(caption(folder, "b%d" % k, *c, tr=tr) for k, c in enumerate(captions))
+    clk = ""
+    if clock:   # the time of day in a top corner (clock_overlay.py), under the captions, over the pictures
+        import clock_overlay as co
+        side = clock.get("side", "auto")
+        if side == "auto":
+            if clock.get("ranges"):
+                rs = clock["ranges"]
+            elif start is not None:
+                rs = [[start, start + length]]
+            else:
+                dur = float(subprocess.run([vf.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of",
+                                            "csv=p=0", clip], capture_output=True, text=True).stdout.strip() or 8)
+                rs = [[0.0, dur]]
+            box = face_box(clip, rs[0][0], rs[-1][1] - rs[0][0], samples=7)
+            side = "left" if box and box[0] > W - box[1] else "right"
+        panels, full = [], []
+        for (s, n, pic, *rest), (fades, x) in zip(broll, plan(clip, broll)):
+            if portrait(pic):
+                w_, h_ = size(pic)
+                panels.append((s, s + n, x, round(w_ * H / h_)))
+            elif not (rest and isinstance(rest[-1], dict) and "pip" in rest[-1]):
+                full.append((s, s + n))      # a full-frame picture (map, road): no clock over it
+        rs = clock.get("ranges") or [[0.0, 1e6]]
+        for a, b in full:
+            rs = [r for x, y in rs for r in ([x, min(y, a)], [max(x, b), y]) if r[1] - r[0] > 0.05]
+        clk = co.chain(side, co.epoch_local(clock["start"]), vf.ff_font(vf.FONT_BOLD), panels, rs)
+    tail = "[%s]" % prev + clk + "".join(caption(folder, "b%d" % k, *c, tr=tr) for k, c in enumerate(captions))
     graph.append(tail + "setpts=PTS-STARTPTS,format=yuv420p10le[out]")
     script = out + "_filter.txt"
     with open(script, "w", encoding="utf-8") as f:
@@ -403,4 +439,4 @@ if __name__ == "__main__":
     spec = json.load(open(sys.argv[3], encoding="utf-8"))
     burn(sys.argv[1], sys.argv[2], spec.get("broll", []), spec.get("captions", []), mute=spec.get("mute", []),
          arrows=spec.get("arrows", []), tr=translations(spec), subscribe=spec.get("subscribe", []),
-         lang=spec.get("lang"), zoom=spec.get("zoom", []))
+         lang=spec.get("lang"), zoom=spec.get("zoom", []), clock=spec.get("clock"))

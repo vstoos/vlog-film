@@ -97,6 +97,7 @@ def speakable_en(text):
     t = replace_say(t)
     t = re.sub(r"\bl/100 km\b", "litres per hundred kilometres", t)
     t = re.sub(r"\bkm\b", "kilometres", t)
+    t = re.sub(r"\b(\d{1,2}):0(\d)\b", r"\1 oh \2", t)   # 6:06 is "six oh six", not "six six" (Przemysl, 2.12.2026)
     t = re.sub(r"\b(\d{1,2}):(\d{2})\b", r"\1 \2", t)
     t = re.sub(r"(\d)-(litre|something|plus|ish)", r"\1 \2", t)
     t = re.sub(r"\b20([12]\d)\b(?! kilomet)", lambda y: "twenty " + num2words(int(y.group(1)), lang="en"), t)   # years
@@ -122,6 +123,27 @@ def speakable_uk(text):
     return re.sub(r"\s+", " ", t).strip()
 
 
+_PL_HOUR = ["zero", "pierwsz", "drug", "trzec", "czwart", "piąt", "szóst", "siódm", "ósm", "dziewiąt", "dziesiąt",
+            "jedenast", "dwunast", "trzynast", "czternast", "piętnast", "szesnast", "siedemnast", "osiemnast",
+            "dziewiętnast", "dwudziest", "dwudziest pierwsz", "dwudziest drug", "dwudziest trzec"]
+
+
+def pl_clock(m):
+    """A clock time in Polish: "o 6:06" -> "o szóstej zero sześć", "na 14:48" -> "na czternastą czterdzieści osiem",
+    otherwise nominative ("dziewiąta czterdzieści"). It read "sześć:sześć" before 2.12.2026 (Przemysl PL dub)."""
+    from num2words import num2words
+    prep, h, mi = m.group(1), int(m.group(2)), int(m.group(3))
+    if h > 23 or mi > 59:
+        return m.group(0)
+    soft = {"o": "iej", "na": "ią"}.get(prep, "ia")     # trzec-: trzeciej / trzecią / trzecia
+    hard = {"o": "ej", "na": "ą"}.get(prep, "a")
+    velar = {"o": "iej", "na": "ą"}.get(prep, "a")       # drug-: drugiej / drugą / druga
+    hour = " ".join(w if w == "zero" else w + (soft if w == "trzec" else velar if w == "drug" else hard)
+                    for w in _PL_HOUR[h].split())
+    minute = "" if mi == 0 else ("zero " if mi < 10 else "") + num2words(mi, lang="pl")
+    return ((prep + " ") if prep else "") + (hour + " " + minute).strip()
+
+
 def speakable(text, lang="pl"):
     """Polish text for TTS: numbers, ranges, units and symbols written out."""
     if lang == "en":
@@ -140,6 +162,7 @@ def speakable(text, lang="pl"):
     t = replace_say(t)
     t = re.sub(r"\bkm\b", "kilometrów", t)
     t = re.sub(r"\bl/100 km\b", "litrów na sto kilometrów", t)
+    t = re.sub(r"(?:\b(o|na) )?\b(\d{1,2}):(\d{2})\b", pl_clock, t)
     t = re.sub(r"\d{1,3}(?: \d{3})+|\d+,\d+|\d+", num, t)
     return re.sub(r"\s+", " ", t).strip()
 
@@ -430,6 +453,10 @@ def place(man, lens, slow=1.0, lead=3.0, pause=0.35, gap=1.5, fastest=1.3, catch
             for j, i in enumerate(g):
                 if j == 0:
                     at = max(t + 0.15, man[i]["start"])
+                elif "lead" in man[i]:
+                    # set by hand in the manifest: this line waits for its cue (at most `lead` s early), so a
+                    # long pause in the original stays a pause between phrases, not a hole after the sentence
+                    at = max(t + squeeze * 0.25, man[i]["start"] - man[i]["lead"])
                 elif not man[g[j - 1]]["text"].rstrip("»\"' ").endswith((".", "?", "!", "...", ":")):
                     # the rest of a sentence split at a comma (sentences() breaks long ones): straight on,
                     # whatever the lead. Held to `lead`, it stopped 2 s mid-sentence (Mercedes PL, 4:21)

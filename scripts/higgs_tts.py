@@ -60,6 +60,9 @@ def main():
                                            "audio_placeholder_positions": pos}}
 
     jobs = [j for j in spec["jobs"] if not os.path.exists(j["out"])]   # resumable
+    # A whole film in one generate() (503 lines, 01.12.2026) died with "Timed out waiting for connector
+    # input after 600s" in vLLM-Omni; send each seed in chunks, so every call finishes well inside that.
+    chunk = int(os.environ.get("HIGGS_CHUNK", "48"))
     if jobs:
         # warm-up, thrown away (user 06.12.2026): the first batch after the model loads gave the worst takes
         params = copy.deepcopy(list(engine.default_sampling_params_list))
@@ -67,16 +70,18 @@ def main():
         engine.generate([prompt(jobs[0]["text"])], params, use_tqdm=False)
         print("warm-up done", flush=True)
     for seed in sorted({j["seed"] for j in jobs}):
-        batch = [j for j in jobs if j["seed"] == seed]
-        params = copy.deepcopy(list(engine.default_sampling_params_list))
-        params[0].seed = seed
-        outs = engine.generate([prompt(j["text"]) for j in batch], params, use_tqdm=False)
-        # outputs come in the order they finish; request ids are "<prompt index>_<uuid>"
-        outs = sorted(outs, key=lambda o: int(str(o.request_id).split("_")[0]))
-        for j, o in zip(batch, outs):
-            os.makedirs(os.path.dirname(j["out"]), exist_ok=True)
-            sf.write(j["out"], (pcm(o.outputs[0].multimodal_output) * 32767).astype(np.int16), SR, subtype="PCM_16")
-        print("seed %d: %d lines" % (seed, len(batch)), flush=True)
+        allb = [j for j in jobs if j["seed"] == seed]
+        for k in range(0, len(allb), chunk):
+            batch = allb[k:k + chunk]
+            params = copy.deepcopy(list(engine.default_sampling_params_list))
+            params[0].seed = seed
+            outs = engine.generate([prompt(j["text"]) for j in batch], params, use_tqdm=False)
+            # outputs come in the order they finish; request ids are "<prompt index>_<uuid>"
+            outs = sorted(outs, key=lambda o: int(str(o.request_id).split("_")[0]))
+            for j, o in zip(batch, outs):
+                os.makedirs(os.path.dirname(j["out"]), exist_ok=True)
+                sf.write(j["out"], (pcm(o.outputs[0].multimodal_output) * 32767).astype(np.int16), SR, subtype="PCM_16")
+            print("seed %d: %d/%d lines" % (seed, min(k + chunk, len(allb)), len(allb)), flush=True)
     print("done", flush=True)
 
 

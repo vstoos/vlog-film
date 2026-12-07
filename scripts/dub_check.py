@@ -13,6 +13,11 @@ flags what is still wrong after the cut and pause muting, the same audio the fil
       pop      a click: energy jumps 22+ dB within 5 ms and dies within 40 ms
       gap      a silence over 1.2 s between words (the model stalled)
       pace     characters per second far from the median of all takes
+      noise    a raised noise floor: babble, a second voice "singing along", a radio, thumps under clean
+               speech. ASR hears the words fine, so the other flags miss it (C-HR UA dub, 20.11.2026: the
+               user heard 10 such spots; all were takes whose quiet frames sat 5-15 dB above the rest).
+               10th percentile of the 50 ms levels > -45 dBFS over the take, or > -33 dBFS in any 2 s window.
+               Checked on every take on each run (no ASR, seconds), so old checks.json files get it too.
 """
 import difflib
 import json
@@ -123,6 +128,42 @@ def pops(x):
             if lv[i] > top - 6 and lv[i] - lv[i - 2:i].max() > 22 and lv[i] - lv[i + 8:i + 16].mean() > 22]
 
 
+NOISE_TAKE, NOISE_WINDOW = -45.0, -33.0   # dBFS, see "noise" above
+
+
+def noise_floor(x, sr=SR):
+    """(10th percentile of the 50 ms levels over the take, highest such value over 2 s windows), dBFS."""
+    n = int(sr * 0.05)
+    fr = x[:len(x) // n * n].reshape(-1, n)
+    if len(fr) < 4:
+        return -120.0, -120.0
+    db = 20 * np.log10(np.sqrt((fr ** 2).mean(1)) + 1e-9)
+    w = 40   # 2 s
+    win = max((np.percentile(db[i:i + w], 10) for i in range(0, max(1, len(db) - w + 1), 10)), default=-120.0)
+    return float(np.percentile(db, 10)), float(win)
+
+
+def mark_noise(man, checks):
+    """Add or drop the "noise" flag on every take (cheap: levels only)."""
+    import soundfile as sf
+    for m in man:
+        for f in m["takes"]:
+            c = checks.get(f)
+            if c is None:
+                continue
+            x, sr = sf.read(f, dtype="float32")
+            x = x.mean(1) if x.ndim > 1 else x
+            if c.get("end"):
+                x = x[:int((c["end"] + 0.15) * sr)]
+            take, win = noise_floor(x, sr)
+            c["floor"] = [round(take, 1), round(win, 1)]
+            noisy = take > NOISE_TAKE or win > NOISE_WINDOW
+            if noisy and "noise" not in c["flags"]:
+                c["flags"].append("noise")
+            elif not noisy and "noise" in c["flags"]:
+                c["flags"].remove("noise")
+
+
 def main():
     out, lang = sys.argv[1], sys.argv[2]
     man = json.load(open(os.path.join(out, "manifest.json"), encoding="utf-8"))
@@ -170,6 +211,7 @@ def main():
         if n % 25 == 0:
             print(n, len(checks), flush=True)
             json.dump(checks, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    mark_noise(man, checks)
     long_takes = [f for m in man if len(m["say"]) > 20 for f in m["takes"]]
     mid = statistics.median(checks[f]["cps"] for f in long_takes)
     for f in long_takes:
@@ -179,8 +221,9 @@ def main():
     json.dump(checks, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     takes = [f for m in man for f in m["takes"]]
     bad = sum(all(checks[f]["flags"] for f in m["takes"]) for m in man)
-    print("done: %d takes, %d flagged; %d of %d sentences have no clean take; median %.1f chars/s"
-          % (len(takes), sum(bool(checks[f]["flags"]) for f in takes), bad, len(man), mid))
+    print("done: %d takes, %d flagged (%d noise); %d of %d sentences have no clean take; median %.1f chars/s"
+          % (len(takes), sum(bool(checks[f]["flags"]) for f in takes), sum("noise" in checks[f]["flags"] for f in takes),
+             bad, len(man), mid))
 
 
 if __name__ == "__main__":

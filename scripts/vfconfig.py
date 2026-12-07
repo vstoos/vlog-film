@@ -83,10 +83,11 @@ def sdr_args(gpu=None):
     return ["-c:v", "libx264", "-crf", "14", "-preset", "medium", "-pix_fmt", "yuv420p"]
 
 
-def encode_slots(per_card=2, cpu=2):
+def encode_slots(per_card=2, cpu=0):
     """Parallel SDR encode slots by the load right now: a list of sdr_args() lists, one per job that may run.
     Each NVENC card gets per_card slots when its encoder is under 40% busy, one under 75%, none above
-    (other sessions encode too); the CPU gets `cpu` libx264 slots when under 30% load, one under 60%.
+    (other sessions encode too); the CPU gets `cpu` libx264 slots (default 0 since 01.12.2026: software encodes
+    pinned the CPU at 100% and slowed every session) when under 30% load, one under 60%.
     Sets CUDA_DEVICE_ORDER=PCI_BUS_ID, which makes NVENC's -gpu N the card nvidia-smi calls N."""
     os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
     slots = []

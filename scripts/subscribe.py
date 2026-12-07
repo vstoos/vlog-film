@@ -78,7 +78,7 @@ def frame(t, langs, s=2, bell=BELL):
     d = ImageDraw.Draw(im)
     main, sub = TEXT[langs[0]], TEXT[langs[1]] if len(langs) > 1 else None
     fb = ImageFont.truetype(vf.FONT_BOLD, 46 * s)
-    fs = ImageFont.truetype(vf.FONT_BOLD, 30 * s)
+    fs = ImageFont.truetype(vf.FONT_BOLD, 40 * s)   # 30 was too small: the user missed the Polish (21.11)
     t_in, t_out = 0.45, length(bell) - 0.45
     click1, click2 = CLICK, bell
     done = t >= click1 + 0.08
@@ -88,7 +88,7 @@ def frame(t, langs, s=2, bell=BELL):
     word, word2 = (main[1], sub[1] if sub else None) if done else (main[0], sub[0] if sub else None)
     # one width for both states, so the button does not jump when it turns grey
     tw = max([d.textlength(w, font=fb) for w in main] + [d.textlength(w, font=fs) for w in (sub or ())])
-    bw_, bh_ = tw + 80 * s, (150 if sub else 110) * s
+    bw_, bh_ = tw + 80 * s, (170 if sub else 110) * s
     bx0 = BW * s - 180 * s - bw_ + off
     by0 = (BH * s - bh_) / 2
     cx, cy = bx0 + bw_ / 2, by0 + bh_ / 2
@@ -97,8 +97,8 @@ def frame(t, langs, s=2, bell=BELL):
                         fill=(0, 0, 0, 110))          # soft shadow, readable on bright road
     d.rounded_rectangle(box, radius=bh_ * k / 2, fill=(*(GREY if done else RED), 255))
     if sub:
-        d.text((cx, cy - 22 * s), word, font=fb, fill=(255, 255, 255, 255), anchor="mm")
-        d.text((cx, cy + 36 * s), word2, font=fs, fill=(235, 235, 235, 255), anchor="mm")
+        d.text((cx, cy - 28 * s), word, font=fb, fill=(255, 255, 255, 255), anchor="mm")
+        d.text((cx, cy + 38 * s), word2, font=fs, fill=(255, 255, 255, 255), anchor="mm")
     else:
         d.text((cx, cy), word, font=fb, fill=(255, 255, 255, 255), anchor="mm")
     # the bell in a dark circle to the right of the button

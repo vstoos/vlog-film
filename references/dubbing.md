@@ -60,11 +60,28 @@ every run, and that the card is free (references/lessons.md, "GPUs and hardware 
    then `$D $K/dub_merge.py <subs> <out> <part>...` with DUB_LANG set). `CUDA_DEVICE_ORDER=PCI_BUS_ID`
    makes CUDA_VISIBLE_DEVICES match nvidia-smi.
 4. **Check.** `python $K/dub_check.py <out> <lang>`: every take, in the background; finished takes are skipped.
+   Besides the words it flags `noise`: Higgs sometimes renders clean words over background babble, a second
+   voice "singing along" or murmuring into the mic, a radio, thumps. ASR hears the words fine, so only the
+   level of the quiet frames finds it (10th percentile of 50 ms levels > -45 dBFS over the take or > -33 dBFS
+   in any 2 s window; C-HR UA dub 20.11.2026: 8 of the 10 spots the user heard). Noisy takes count as failed,
+   so step 5 replaces them before the user listens; the noise pass runs on every take on each run, old
+   checks.json files included. A spot the user still hears: add "user" to that take's flags in checks.json
+   and run step 5 again.
 5. **Fix.** `$D $K/dub_regen.py <out> - --lang pl` makes new takes for sentences with no
    clean take and for changed text, then run the check again. Repeat while it finds sentences; `--dry` lists them.
 6. **Mix.** `$D $K/dub.py mix <film.mp4> <out> --slow 0.92`. `--slow` is for a language shorter than
    the original (English from Ukrainian), so the voice stops less between lines. The log ends with
    lines off their subtitles and flags left on the chosen takes: **those are the list to listen to**.
+   **Music under the talk must stay at the film's level** (YouTube 21.11.2026 removed the Helm 2 dub tracks:
+   "different copyright content than the original audio track"; this bed had the music 14 dB down under the
+   talk). Until mix() keeps it (BACKLOG), rebuild the track with the music back: films
+   C:/Data/helm2-video/tools/rebed.py, Shorts rebed_short.py (music within 0.6 dB of the original).
+   **The same goes for all of the original's non-voice sound, not only the score**: the diesel-cro tracks
+   (24.11.2026) were removed again with the music at film level, because at the Orlen petrol stations the
+   film has background music (the station's radio) under the talk and the bed had it 28 dB down. YouTube
+   accepted the EN track once C:/Data/diesel-cro-video/tools/keep_bed.py kept film - music - demucs vocals at the
+   film level there (only the original voice ducked). Before the mix, look for clips with a radio, a shop or a
+   station in the background (BACKLOG) and keep their bed at the film level.
    Under the dub goes the film's own track, voice included, 28 dB down wherever the original voice talks
    (`--bed original`, voice-over style; music and road inserts stay at full level), then one linear
    loudness gain. The user chose this over `--bed separated` (demucs strips the voice, -8 dB): what demucs

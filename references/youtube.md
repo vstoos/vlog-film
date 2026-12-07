@@ -13,19 +13,40 @@ All of these go into the footage folder next to the final mp4.
   ("Sentinel-2 cloudless 2016 © EOX IT Services GmbH (contains modified Copernicus Sentinel data,
   CC BY 4.0), roads © OpenStreetMap contributors, routing OSRM").
 - A film with a Higgs voice track or voice-over: "Voice: AI clone of the author's voice, Boson AI's
-  Higgs Audio" near the top, not buried at the end (the licence's condition for monetised videos).
+  Higgs Audio" as its own line near the end, before the map and music credits (the licence asks for a
+  visible credit). Not as the first line: the user does not want viewers to see "AI" first (15.11.2026).
 - Referral links the user gives (e.g. a Tesla referral link) go in the description
   and on the end card.
+
+## Related videos (spin-offs, discussions, cut-down films) -- user rule 16.11.2026
+
+A video made from the same trip or footage as a main film points to that film three ways:
+- **In the picture**: a 4 s card right after the title card with the main film's own thumbnail (the uk one
+  the channel shows) on its blurred copy, "Уся історія цієї поїздки: фільм" above, "посилання в описі та в
+  підказці вгорі" below; an EDL "photo" item with empty captions (example: helm2-video/abc/make_cover_card.py). Save the
+  card at 3840x2160: render_photo only shrinks, so a 1920x1080 card ended up at half size in the frame.
+- **YouTube card** (Studio, by hand: the API cannot set cards) at the same second, to the main film.
+- **Description**: the main film's link as the first line ("Уся поїздка: <link>"), in every language.
+The main film also gets an end-screen tile or card back to the related video once it is out.
 
 ## End screen
 
 The last 20 s (the "end" EDL item): road footage with music, thank-you text at the top, middle and
 bottom free for the end-screen tiles the user adds in YouTube Studio.
 
+**Cross-links in every film (user rule 25.11.2026).** Film A ("Дизель чи електро") got 1.7k views from
+recommendations in 38 h but only 33 from suggested videos and 0 subscribers: viewers did not move on to other
+films. So every film's upload package (with description and thumbnail) includes a short list for the user to set
+by hand in Studio (the API cannot): 2-4 **cards**, each at a chapter time where the talk touches another film's
+topic, naming that film; and the **end screen**: Subscribe + one specific next film + "Best for viewer". Link from
+a Polish-language film only to films that have a Polish track. A film not yet public cannot be linked: name a
+stand-in and the date to swap it. The channel map is in C:/Users/vstoo/Videos/Crosslinks_2511.md.
+
 ## Thumbnail
 
 - Pick candidate frames from the clips (the car in good light, the place that defines the story,
   the user's face); export full-size tone-mapped PNGs with libplacebo and show them as a sheet.
+- Take the frame from the **source clip**, not from the finished film: `ffmpeg -init_hw_device vulkan -ss T -i <clip>.MOV -frames:v 1 -vf "libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:format=rgb24" f.png`. Frames grabbed from the HLG film came out about half as bright (mean 65 vs 157 of 255) and the user found the thumbnails too dark in Studio (16.11.2026); pass `--shade 0.45` so the dark bands behind the text do not darken the picture again (the text has a black outline anyway).
 - `python make_thumb.py <frame.png> <out.jpg> "HEADLINE!" "second line" --plate x0,y0,x1,y1`:
   1280x720 JPEG, big yellow Segoe UI Black headline with black outline, white second line, top of
   the frame darkened so the text reads; plates blurred.
@@ -37,6 +58,11 @@ bottom free for the end-screen tiles the user adds in YouTube Studio.
   as one of the variants and run the test on every film.
 - The user prefers the untouched frame; offer AI enhancement (Gemini) only as an option. If used,
   the key is in the GEMINI_API_KEY user environment variable (never in files or chat).
+- Prompts for the user's own Gemini (Nano Banana) thumbnails (C-HR/OBD, 22.11.2026): describe each
+  attached photo by its content, not by its number; do not attach an old thumbnail as a "layout
+  reference" (Gemini copies its empty shapes); never ask for another smile, expression or head turn,
+  because Gemini then redraws the face and it stops being the user: say "cut the man out of this photo
+  and paste him unchanged". Keep the product real too ("do not redraw the connector/adapter").
 
 ## Subtitles (Ukrainian, Polish, English)
 

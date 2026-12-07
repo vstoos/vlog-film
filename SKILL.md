@@ -61,6 +61,9 @@ subtitles go there too, because that is where the user looks. Working files go i
    trip dates: references/teslacam.md (finding the incident, colour via `teslacam_grade.py`).
 3. `python $K/transcribe_all.py <footage> transcripts`: word-timed WhisperX transcript of every
    talking clip (resumable, language from config). Read them all; they are the story's raw material.
+4. Footage scattered over several folders or drives, or a shot from another trip ("the Ionity in
+   Brno from 2024", "where did I say the diesel cost 900 PLN"): if config.json has `"media_search"`,
+   search the archive by a text query; see references/media_search.md. About 3 min per query: batch them.
 
 ### 2. Story and EDL
 
@@ -106,6 +109,39 @@ answer. The user films unscripted and will not shoot for viewers, so these are e
   when the car did not need it) and a legs table growing row by row, ending on the day's total next to the
   plan. Numbers from trip_stats.md; ask the user for a plan that was not saved. Template:
   `references/example_make_route_days.py`; show it over the voice in two halves (below).
+- **Every trip film also gets an animated card per leg** (user, Return 2025, 2026-11-21: "Так має бути
+  завжди. Мені супер подобається, як це виглядає"): the leg drawn on the satellite map while the km and the
+  average speed count up, plus time, Wh/km and battery % from -> to, a short note on what slowed the leg,
+  about 8 s, Ukrainian then Polish. Place each card at the end of its leg, before the charger or arrival
+  talk. Average speed = km / driving time (drive start -> end from the logger), stops not counted.
+  Template: `references/example_leg_cards.py` (uses the route engine of the Novigrad film,
+  C:/Data/novigrad-video/route/make_route.py, for the backdrop, fonts and colours).
+- **Clock in the corner for time-critical trips** (user, 21.11.2026: a one-day 1500-km challenge, a train
+  to catch, a race against the diesel): a small clock shows the real time of day of every talking clip
+  and stop, from the file's creation time (scan_meta.py; iPhone files carry local time), so the viewer
+  feels the real scale of the day: start at the first charger, then the time at each stop to the end.
+  Small, in a top corner on the free side of the face, out of the caption band; it may tick through a
+  road insert from its own clock time. Not for ordinary films. How: burn_in spec
+  `"clock": {"start": "<the clip's creation time from meta.json, ISO with offset>", "ranges": [[a, b], ...]}`
+  (scripts/clock_overlay.py; check frame: `python $K/clock_overlay.py <clip> <iso> <second> <out.png>`). It sits
+  in the top corner on the free side of the face, steps past a ScanMyTesla/screenshot panel standing there, and
+  hides under full-frame b-roll (maps). Give only the clip's ranges of the main film: a teaser range or a call
+  recorded hours later and shown out of order (a subscribe line) must not show a wrong time. Return 2025:
+  tools/burn_specs.py builds the ranges from the EDL (CLOCK) minus the HOOK ranges.
+- **ScanMyTesla on charging stops** (user, 21.11.2026: "бомба-петарда! компактно і інформативно"): not the
+  phone recording itself but our own panel drawn from its values, sped up over the stop's talk from plug-in to
+  unplug, 80 % opaque beside the face. Two columns, uk + pl labels; the column at the frame edge full height
+  (power, ≈ % = (energy − buffer)/(full − buffer), energy, full · buffer (5 % floored to tenths), battery inlet,
+  cells min–max, voltage · current, coolant flow, max power), the inner one only the top (ScanMyTesla, stators,
+  imbalance, "Підігрів батареї F + R кВт" with red frames while the stators heat at standstill). Hide what is zero
+  while parked. Where the OBD adapter dropped (readings frozen >= 20 s): grey held values, "сигнал відсутній", no %.
+  Template: C:/Data/return2025-video/tools/smt_ocr.py (digit templates, no OCR library), smt_read.py, smt_panel.py
+  (ffv1 with alpha, left/right layouts), smt_cut.py (which clips, how fast). Recordings are named by their END time.
+- **Detours on the map** (user, 21.11.2026): when the talk explains a detour or a route choice, show the
+  usual route and the one driven side by side on the map, with the km of each and the difference.
+  Example: C:/Data/return2025-video/route/detour_map.py (OSRM between public places, a local Sentinel-2
+  backdrop at zoom 11, the usual route grey, the driven one amber, km and "+N км" on the right, uk then pl,
+  18 s, HLG; burnt as full-frame b-roll over the talk about the detour).
 - **Trip numbers** (charge captions, battery % on route legs, summary card): collect and check them
   first, in the project's trip_stats.md, as `references/trip_stats.md` describes.
 - **Creative touches** (user, 17.11.2026: "давай креативні речі в навичку"), all in the burn_in spec of
@@ -139,10 +175,14 @@ answer. The user films unscripted and will not shoot for viewers, so these are e
      back to full frame right at the end of the range, cutting into the next road insert. Start the b-roll
      0.5 s before the range and give the road piece 1-2 s to spare (a piece that ends early shows the face).
   2. *No spoken call*: the banner alone on one road insert or stats card, `{"subscribe": 1.0}` at the
-     end of the EDL item, in the second half of the film after a strong moment, not in the first minute.
-  One banner per film. The banner: red pill "ПІДПИСАТИСЯ / Subskrybuj" (SECOND_LANG) slides in at the
+     end of the EDL item, in the second half of the film after a strong moment, not in the first minute (this is the later call; the early one is the quiet banner at about 0:45).
+  Two calls per film (user 28.11): a quiet banner alone at about 0:45 (no road insert, no voice), and later the usual one over a road insert or the user's own spoken invite. The banner: red pill "ПІДПИСАТИСЯ / Subskrybuj" (SECOND_LANG) slides in at the
   lower right above the caption band, a cursor clicks it, it turns grey "ВИ ПІДПИСАНІ / Subskrybujesz",
-  the bell rings; about 4.6 s; colours at HLG graphics white. Check a frame: the banner must not cover
+  the bell rings; about 4.6 s; colours at HLG graphics white. The banner is always bilingual (user,
+  21.11.2026: in Return 2025 v3 the Polish line was there but at 30 pt the user missed it; since then it is
+  40 pt white under the 46-pt Ukrainian word): burn_in gets the language from the spec's "lang" (burn_specs
+  adds "lang": "pl"); a banner cached in film/subscribe_<langs>_<bell>.mov is reused, so delete it after
+  changing subscribe.py, and check the frame. Check a frame: the banner must not cover
   a caption or the face. Shorts keep their one call to action (the outro), no banner.
 - **On-screen texts in Ukrainian and Polish** (user, 17.11.2026, a standing rule for long films: the
   audience is Ukrainian and Polish, English viewers are few, so no English on screen). Set
@@ -226,6 +266,27 @@ made from them chop the end off ("не 144, а 147" lost "а 147"). Also measure
 neighbouring sections (`ffmpeg -ss A -t N -i film.mp4 -af ebur128 -f null -`) and look at a frame of
 every new insert. The other traps and their fixes: references/lessons.md.
 
+**Whole-film listen before the user's first review** (user, 21.11.2026, Return 2025: "Дуже файно сесія
+сама це знаходить і виправляє"). After the first build, and after any rebuild that moved many cuts,
+WhisperX the whole finished film and compare it with the source transcripts at every joint; fix what you
+find and rebuild before sending the film. Look for:
+- a word or half a word cut off at a joint, a phrase that stops mid-thought;
+- the last words of a talk block covered by the next insert's music (numbers above all: "14 %",
+  "14 градусів"); the music must start after the last word (filmkit `MUSIC_LEAD` 0.3 s, not 1.2);
+- leftover hesitations ("е-е", "м-м"), false starts, repeats and long thinking pauses inside a range;
+- a word missing from the clip transcript, so filmkit cut it as a pause.
+Tools: `python $K/check_cuts.py <project.py> [<film.mp4>]` (in/out points inside a word, and with the film
+its words 3 s either side of every joint -> film_check/joints.txt, film_words.txt) and
+`python $K/check_fades.py <project.py> <film.mp4>` (what is heard where the music enters or leaves ->
+film_check/fades.txt). Report what was found and fixed in edit_notes.md, so the user's review starts from
+a clean cut.
+Also run `python $K/edge_check.py <project.py>` (GPU, a few minutes). check_cuts trusts the long-file
+transcript's word times, but WhisperX squeezes numbers: "за 177 [кілометрів]", "о 9:[43]", "з 1% [двісті..]".
+In Pula 2023 v3 four such cuts reached the user. edge_check hears every range edge again in a short window,
+as cut and with 1.5 s more, and lists the text heard at several edges for each flag. Most flags are false,
+again because of bad word times. A real one changes the heard text at +0.3 s (end) / -0.3 s (start). Choose
+the new edge by sense and mark it `"exact"`, since the whole-word widening uses the same wrong times.
+
 ### 5. Review rounds
 
 The user watches and sends notes with film times. For each note:
@@ -247,6 +308,17 @@ titles on the channel (private, never deletes anything; `--dry-run` first). The 
 <footage> <project>/film` (LAN / VPN only; read-only; also at github.com/vstoos/media-server).
 
 ### 7. Dubbed audio tracks
+
+Default since 22.11.2026 (user): every long film and every Short gets our EN and PL dubs (music bed kept at
+the original level, as the `_music` tracks, or Content ID holds the track), and every film pl/en thumbnails,
+ready before publishing. Without them YouTube's own automatic dubbing publishes an AI "your voice" EN track
+("Review your dubbed voice" in Studio > Languages) and nothing in PL. Tell the user which files to add in Studio.
+RULE (user 22.11.2026): do not publish without our dubs. Upload private WITHOUT publishAt (or keep a far
+date) until the user confirms the EN/PL tracks are added in Studio; only then set the publish date, at least
+24 h after the tracks were added: YouTube's review can reject a track (Helm 2 PL twice), and the user
+checks Studio > Languages the next day before the video goes out. For Shorts
+the Related video should also be set before publishing (preferred, not a hard stop: the pinned comment carries
+the film link anyway).
 
 For a language the user wants heard, not read: `references/dubbing.md`. The voice is Higgs TTS 3
 (default since 06.11.2026) with the user's saved reference **in that language** (`C:/Data/voices`, pass
@@ -273,13 +345,22 @@ face jump), shows a shot without a face whole over a blurred fill, puts pictures
 mentions) over the whole frame, face included (the user: a small box half over the face looks worse; `"box"` as 4th item keeps the old box), and burns word-timed captions; `"music": [file, offset]` lays a quiet bed under the voice (14 LU down, fades in and out). The first run writes
 `short.words.json` next to the spec: fix names and numbers there and run again. Look at frames of every
 shot before sending it. Plan the batch in the project's shorts_plan.md: which long video each one points to.
-Every Short gives the viewer a reason to open the long video: `"outro": "Вся поїздка:
-посилання над назвою"`
+Every Short gives the viewer a reason to open the long video: `"outro": "Вся поїздка:\nпосилання над назвою"`
+(two lines, `\n` in the JSON: like the hook, a line over ~22 characters runs off the 1080 width)
 puts that line at the top for the last seconds (`outro_len`, default 3 s; the Related-video link shows above
 the title in the Shorts player), and the dub texts end with the same line in each language. Set Related
 video, the first description line and a pinned comment with the film link as well.
 
+Related video (22.11.2026): the API cannot set a Short's Related video, and the user found it empty on
+many Shorts. After every Short upload tell the user, in a list, which Short id gets which film as Related
+video (Studio > Details > Related video, also in the Studio phone app); a not-yet-public film can be set
+only after it goes public, so say on which date.
+
 Choosing and cutting (Helm batch, 2026-11-09):
+- Two people in the frame (user 22.11.2026, Lyriq): the 9:16 crop follows whoever is talking; do not hold
+  on the user's face while they only listen. Cut a new shot at each speaker turn (word timings, checked
+  against mouth movement in the frames; frame overrides per turn in short.json), no switch faster than ~1.5 s. When the talk describes what someone does ("you need not hold the wheel"), crop to
+  that action (the driver's hands off the wheel), not to the speaker.
 - One complete thought, 30-60 s; ranges from word timings (`transcripts/<clip>.json`, words `w/s/e`),
   not segment ends. A hook (2 short lines, `hook_len: 0` keeps it on) says what the Short is about, so
   the talk can start mid-story. Skip false starts and repeats with several ranges of one clip.
@@ -332,11 +413,14 @@ user's home; do not put other people's faces (children above all) on thumbnails 
 - `references/lessons.md`: HDR, audio, cutting and framing traps, with the fixes that worked.
 - `references/teslacam.md`: Tesla dash-cam / Sentry clips (HW3): finding the incident in a saved
   event, and the colour correction (`scripts/teslacam_grade.py`).
+- `references/media_search.md`: optional text search over the whole footage archive (what is seen
+  and what was said), and how to use its hits.
 - `references/youtube.md`: description, chapters, thumbnail, subtitles, dubbing, end screen.
 - `references/dubbing.md`: own audio tracks in the user's cloned voice, and automatic glitch checks.
 - `references/trip_stats.md`: trip numbers (car screen, logger, charger apps, tariff): which source
   wins, the project's trip_stats.md, charge captions with the whole stop time, route legs, summary
   card, conclusion, how to report them.
 - `references/example_make_route_days.py`: day maps with the plan phase and a stop-by-stop report (Diesel).
+- `references/example_leg_cards.py`: animated card per leg, km and average speed counting up (Return 2025).
 - `references/example_make_route.py`: animated route map (Sentinel-2 tiles + OSRM roads) from the
   Yaris film; adapt its constants (bounds, cities, pins, legs) for a new trip.

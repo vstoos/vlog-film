@@ -5,3 +5,4 @@ user.md
 models/
 __pycache__/
 *.pyc
+*.bak_*

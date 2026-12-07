@@ -195,3 +195,10 @@ Each of these cost a render or a round of user notes. They are why the pipeline 
 - Horizon: "checked by eye, level" was wrong (user saw 2-3 deg). Judge roll on grid frames rendered
   at several angles (0, +-2, +-3 with filmkit's rotate+zoom) side by side; roll_lr.py only hints
   (Helm: Aug 2024 set roll_lr -3.0 -> filmkit +3; Dec 2024 roll_lr +0.9 -> +2 by eye).
+- **Encode on NVENC, not the CPU (user 01.12.2026).** Software libx264/libx265 encodes (phone copies, dub
+  previews, ad-hoc test renders) held the CPU at 100% and slowed every other session. Finals already use
+  hevc_nvenc (render_final.py, vfconfig.hevc_args); for SDR/phone copies take `vf.sdr_args()` or write
+  `-c:v h264_nvenc -preset p6 -rc vbr -b:v 900k -maxrate 1200k -bufsize 1800k` (bitrate as needed), and
+  decode with `-hwaccel cuda` where the filter chain allows it. HLG 10-bit: hevc_nvenc `-profile:v main10
+  -pix_fmt p010le` with the bt2020/arib-std-b67 tags. Ampere has no AV1 encode; GeForce drivers allow
+  about 8 NVENC sessions at once, so do not start more parallel encodes than that. libx264 only as a fallback.

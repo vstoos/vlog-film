@@ -15,6 +15,7 @@ import math
 import os
 import subprocess
 import sys
+import wave
 from xml.sax.saxutils import escape
 
 import numpy as np
@@ -32,7 +33,8 @@ FPS = 30
 GAP_CUT = 0.7          # s of silence inside a block that becomes a jump cut
 PAD_IN, PAD_OUT = 0.15, 0.30   # minimum padding; the audio envelope can push cuts further out
 MUSIC_GAIN_DB = -15.0
-MUSIC_LEAD, MUSIC_TAIL = 1.2, 1.5   # music rises under the last words, fades under the first ones
+MUSIC_DUCK_DB, MUSIC_DUCK_RAMP = -8.0, 0.4   # music under a voice-over on an insert ({"vo": ...}), ramp in s
+MUSIC_LEAD, MUSIC_TAIL = 0.3, 1.5   # music starts at the end of the last words (1.2 covered them: Return2025, 21.11), fades under the first ones
 VOICE_XFADE = 0.5      # voice fades out into / in from an insert over this much extra room tone
 VOICE_TARGET = -20.0   # LUFS each clip's used voice is brought to, per talk block (day-2 clips are ~10 dB down)
 VOICE_GAIN_MAX, VOICE_GAIN_MIN = 14.0, -6.0   # cap the boost, so the quietest clips do not pump up the hiss
@@ -464,12 +466,24 @@ def volume_filter(i, o, level):
             % (i, o, level, "fadeInVolume" if "=" in str(level) else "audioGain"))
 
 
-def music_entry(key, src_in_f, length_f, fin_f, fout_f):
+def music_entry(key, src_in_f, length_f, fin_f, fout_f, ducks=()):
+    """ducks: (a, b) frames within the entry where a voice-over plays; the music dips MUSIC_DUCK_DB there."""
     i, o = tc(src_in_f), tc(src_in_f + length_f - 1)
+    duck = ""
+    if ducks:
+        r, keys = frames(MUSIC_DUCK_RAMP), [(0, 0.0)]
+        for a, b in ducks:
+            a0, b1 = max(keys[-1][0] + 1, a - r), min(length_f - 2, b + r)
+            if a0 >= b1:
+                continue
+            keys += [(a0, 0.0), (max(a0 + 1, a), MUSIC_DUCK_DB), (max(a0 + 2, min(b, b1 - 1)), MUSIC_DUCK_DB), (b1, 0.0)]
+        keys.append((length_f - 1, 0.0))
+        keys = [k for n, k in enumerate(keys) if n == 0 or k[0] > keys[n - 1][0]]
+        duck = volume_filter(i, o, ";".join("%s=%g" % (tc(f), db) for f, db in keys))
     return ('    <entry producer="music_%s" in="%s" out="%s">\n' % (key, i, o) +
             volume_filter(i, o, "%s=-30;%s=0;%s=0;%s=-36" % (tc(0), tc(fin_f), tc(length_f - 1 - fout_f),
                                                             tc(length_f - 1))) +
-            volume_filter(i, o, "%.1f" % MUSIC_GAIN_DB) + '    </entry>')
+            duck + volume_filter(i, o, "%.1f" % MUSIC_GAIN_DB) + '    </entry>')
 
 
 def talk_entry(clip, fi, fo, fade_in_f, fade_out_f, gain_db=0.0):
@@ -499,7 +513,7 @@ def build(render_media=True):
     clips, video, music = set(), [], []
     t_f, music_used, music_end_f = 0, {k: frames(v[1]) for k, v in MUSIC.items()}, 0
     n_road = 0
-    report, spans, used = [], [], {}
+    report, spans, used, vos = [], [], {}, []
     if render_media and MAKE_STILLS:
         MAKE_STILLS()
     for k, item in enumerate(EDL):
@@ -579,6 +593,13 @@ def build(render_media=True):
                 os.replace("%s/%s.mov" % (OUT, name), plain)
                 subscribe.add(plain, "%s/%s.mov" % (OUT, name), opts["subscribe"], SECOND_LANG)
         len_f = sum(frames(n) for _, _, n in segs)
+        # {"vo": [[at_s, wav], ...]}: a voice-over over the insert (Pula 2023 summary, user 1.12), on its own
+        # audio track; bring the wavs to about the voice level (VOICE_TARGET LUFS) beforehand
+        for at, wav in opts.get("vo", []):
+            with wave.open(wav) as w:
+                n_f = frames(w.getnframes() / w.getframerate())
+            vos.append((t_f + frames(at), n_f, wav))
+            report.append("vo      %-22s at %s  %.1f s" % (os.path.basename(wav), tc(t_f + frames(at)), n_f / FPS))
         video.append('    <entry producer="%s" in="%s" out="%s"/>' % (name, tc(0), tc(len_f - 1)))
         clips.add(("media", name))
         # back-to-back inserts share one stretch of music
@@ -597,7 +618,10 @@ def build(render_media=True):
         m_len = lead + (stop - start) + tail
         if start - lead > music_end_f:
             music.append('    <blank length="%s"/>' % tc(start - lead - music_end_f))
-        music.append(music_entry(key, music_used[key], m_len, max(lead, frames(0.5)), max(tail, frames(0.5))))
+        m0 = start - lead
+        ducks = [(max(0, s - m0), min(m_len, s + n - m0)) for s, n, _ in vos if s < m0 + m_len and s + n > m0]
+        music.append(music_entry(key, music_used[key], m_len, max(lead, frames(0.5)), max(tail, frames(0.5)),
+                                 ducks))
         music_used[key] += m_len
         music_end_f = start - lead + m_len
 
@@ -613,6 +637,13 @@ def build(render_media=True):
         body += chain_xml(name, "%s/%s.mov" % (OUT, name), audio=False)
     for key, (fname, _) in MUSIC.items():
         body += chain_xml("music_" + key, "%s/%s" % (MUSIC_DIR, fname), video=False)
+    vo_list, vo_end = [], 0
+    for n, (s, n_f, wav) in enumerate(sorted(vos)):
+        body += chain_xml("vo_%d" % n, wav, video=False)
+        if s > vo_end:
+            vo_list.append('    <blank length="%s"/>' % tc(s - vo_end))
+        vo_list.append('    <entry producer="vo_%d" in="%s" out="%s"/>' % (n, tc(0), tc(n_f - 1)))
+        vo_end = max(vo_end, s) + n_f
 
     end = tc(max(t_f, music_end_f) - 1)
     xml = """<?xml version="1.0" encoding="utf-8"?>
@@ -645,19 +676,28 @@ def build(render_media=True):
     <property name="shotcut:name">A1 music</property>
 {music}
   </playlist>
+  <playlist id="playlist2">
+    <property name="shotcut:audio">1</property>
+    <property name="shotcut:name">A2 voice-over</property>
+{vo}
+  </playlist>
   <tractor id="tractor0" title="{title}" in="00:00:00.000" out="{end}">
     <property name="shotcut">1</property>
     <property name="shotcut:processingMode">Native10Cpu</property>
     <track producer="background"/>
     <track producer="playlist0"/>
     <track producer="playlist1" hide="video"/>
+    <track producer="playlist2" hide="video"/>
     <transition><property name="a_track">0</property><property name="b_track">1</property>
       <property name="mlt_service">mix</property><property name="always_active">1</property><property name="sum">1</property></transition>
     <transition><property name="a_track">0</property><property name="b_track">2</property>
       <property name="mlt_service">mix</property><property name="always_active">1</property><property name="sum">1</property></transition>
+    <transition><property name="a_track">0</property><property name="b_track">3</property>
+      <property name="mlt_service">mix</property><property name="always_active">1</property><property name="sum">1</property></transition>
   </tractor>
 </mlt>
-""".format(title=escape(FILM_TITLE), end=end, body=body, video="\n".join(video), music="\n".join(music))
+""".format(title=escape(FILM_TITLE), end=end, body=body, video="\n".join(video), music="\n".join(music),
+           vo="\n".join(vo_list))
     with open("%s/%s.mlt" % (OUT, FILM_NAME), "w", encoding="utf-8") as f:
         f.write(xml)
     print("\n".join(report))

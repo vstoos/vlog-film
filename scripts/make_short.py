@@ -12,10 +12,12 @@ spec: {"src": "<landscape HLG mp4>", "out": "<short mp4>", "lang": "uk",
                    # full (default): covers the whole frame, face included; box: under the hook line
        "frame": [[from, to, "face" | "fit" | "center" | x], ...],   # overrides the automatic framing
        "music": ["<file in music_dir or a path>", offset_s], "music_lufs": -28,   # quiet bed under the voice
-       "notes": [[t, length, "line\nline"], ...],   # smaller white text under the hook (a fact the talk leaves out)
+       "notes": [[t, length, "line\nline"(, y, size)], ...],   # smaller white text under the hook (a fact the talk leaves out)
+       "hook_y": 200, "note_y": 1180,   # optional: hook/outro higher, notes lower (user 22.11.2026: not on the eyes)
        "outro": "Вся поїздка:\nпосилання над назвою", "outro_len": 3.0,   # top line for the last seconds:
                    # a reason to open the long video (the Related-video link shows above the title)
-       "until": 51.6}       # end the Short here (a silent tail the landscape cut kept)
+       "until": 51.6,       # end the Short here (a silent tail the landscape cut kept)
+       "captions": false}   # optional: no word captions (a Short whose main audio is a dub)
 Framing: every shot (scene cut) is cropped 608x1080 around the median face centre and scaled up; a shot
 with no face (road, screen, photo) is shown whole, 1080 wide, over a blurred fill ("fit"). x is the
 crop's left edge in the 1920 frame.
@@ -210,8 +212,11 @@ def main():
             g.append("[pb%d]scale=%d:%d:force_original_aspect_ratio=increase,crop=%d:%d,gblur=sigma=40,"
                      "colorlevels=romax=0.55:gomax=0.55:bomax=0.55[pbb%d]" % (k, W, H, W, H, k))
             g.append("[pf%d]%s[pff%d]" % (k, fit_box, k))
-            g.append("[pbb%d][pff%d]overlay=x=(W-w)/2:y=(H-h)/2,format=yuva444p10le,fade=t=in:st=0:d=0.25:alpha=1,"
-                     "fade=t=out:st=%s:d=0.25:alpha=1,setpts=PTS-STARTPTS+%s/TB[p%d]" % (k, k, n - 0.25, t0, k))
+            # a picture at 0 s is the Short's first frame (the proof shot, Shorts rules 2.12.2026): no fade in,
+            # or the first frames show the face through it
+            fin = "fade=t=in:st=0:d=0.25:alpha=1," if t0 > 0 else ""
+            g.append("[pbb%d][pff%d]overlay=x=(W-w)/2:y=(H-h)/2,format=yuva444p10le,%s"
+                     "fade=t=out:st=%s:d=0.25:alpha=1,setpts=PTS-STARTPTS+%s/TB[p%d]" % (k, k, fin, n - 0.25, t0, k))
             pos = "x=0:y=0"
         else:
             g.append("[%d:v]%s%s,format=yuva444p10le,fade=t=in:st=0:d=0.25:alpha=1,fade=t=out:st=%s:d=0.25:alpha=1,"
@@ -222,10 +227,13 @@ def main():
         last = "v%d" % k
     fb = vf.ff_font(vf.FONT_BOLD)
     draw = []
-    for i, (a, z, t) in enumerate(chunks(words(src, spec.get("lang", vf.LANGUAGE), work + ".words.json"))):
+    # "captions": false -> no word captions (Lyriq S3 EN-primary test 24.11.2026: YouTube's own subtitles instead)
+    caps = chunks(words(src, spec.get("lang", vf.LANGUAGE), work + ".words.json")) if spec.get("captions", True) else []
+    for i, (a, z, t) in enumerate(caps):
         draw.append("drawtext=fontfile='%s':textfile='%s':expansion=none:fontsize=86:fontcolor=%s:borderw=7:"
                     "bordercolor=black:x=(w-text_w)/2:y=%d-text_h/2:enable='between(t,%.2f,%.2f)'"
                     % (fb, text_file(tmp, "c%03d" % i, t), WHITE, CAP_Y, a, z))
+    hook_y = spec.get("hook_y", 200)    # higher (e.g. 110) when the hook would sit on the forehead
     if spec.get("hook"):
         n = spec.get("hook_len", 4.0) or dur
         if spec.get("outro"):     # the outro takes the hook's place at the end
@@ -234,19 +242,23 @@ def main():
         for j, line in enumerate(lines):
             draw.append("drawtext=fontfile='%s':textfile='%s':expansion=none:fontsize=78:fontcolor=%s:borderw=7:"
                         "bordercolor=black:x=(w-text_w)/2:y=%d:enable='lt(t,%s)'"
-                        % (fb, text_file(tmp, "hook%d" % j, line), YELLOW, 200 + 100 * j, n))
+                        % (fb, text_file(tmp, "hook%d" % j, line), YELLOW, hook_y + 100 * j, n))
     if spec.get("outro"):
         n = spec.get("outro_len", 3.0)
         for j, line in enumerate(spec["outro"].split("\n")):
             draw.append("drawtext=fontfile='%s':textfile='%s':expansion=none:fontsize=78:fontcolor=%s:borderw=7:"
                         "bordercolor=black:x=(w-text_w)/2:y=%d:enable='gte(t,%s)'"
-                        % (fb, text_file(tmp, "outro%d" % j, line), YELLOW, 200 + 100 * j, max(0.0, dur - n)))
-    note_y = 200 + 100 * len(spec.get("hook", "").split("\n")) + 30 if spec.get("hook") else 200
-    for k, (t0, n, text) in enumerate(spec.get("notes", [])):
+                        % (fb, text_file(tmp, "outro%d" % j, line), YELLOW, hook_y + 100 * j, max(0.0, dur - n)))
+    note_y = hook_y + 100 * len(spec.get("hook", "").split("\n")) + 30 if spec.get("hook") else hook_y
+    note_y = spec.get("note_y", note_y)   # e.g. 1180: under the chin when the notes would cross the eyes (Novigrad S2)
+    for k, note in enumerate(spec.get("notes", [])):
+        t0, n, text = note[:3]
+        ny = note[3] if len(note) > 3 else note_y      # optional per-note y (C-HR Shorts 27.11.2026: cards over road)
+        fs = note[4] if len(note) > 4 else 60          # optional per-note font size
         for j, line in enumerate(text.split("\n")):
-            draw.append("drawtext=fontfile='%s':textfile='%s':expansion=none:fontsize=60:fontcolor=%s:borderw=6:"
+            draw.append("drawtext=fontfile='%s':textfile='%s':expansion=none:fontsize=%d:fontcolor=%s:borderw=6:"
                         "bordercolor=black:x=(w-text_w)/2:y=%d:enable='between(t,%s,%s)'"
-                        % (fb, text_file(tmp, "note%d_%d" % (k, j), line), WHITE, note_y + 76 * j, t0, t0 + n))
+                        % (fb, text_file(tmp, "note%d_%d" % (k, j), line), fs, WHITE, ny + round(fs * 1.27) * j, t0, t0 + n))
     g.append("[%s]%s,format=yuv420p10le[vout]" % (last, ",".join(draw) if draw else "null"))
     amap = "0:a"
     if spec.get("music"):
