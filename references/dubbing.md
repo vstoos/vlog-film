@@ -88,6 +88,11 @@ every run, and that the card is free (references/lessons.md, "GPUs and hardware 
    leaves behind is noise, and ducking it under each line plus the dynamic loudnorm made it swell in every
    pause. -14 / -18 / -22 dB were too loud for the user; `--bed-db` sets another level.
 7. Upload `dub.wav`. The user listens to `preview.mp4` first.
+   When the user adds the tracks in Studio themselves, hand over with
+   `python $K/handoff_links.py --video <id> <dub_en.wav> <dub_pl.wav>`: a listen link and a `?dl=1` download
+   link per file (a plain .wav link often opens the player on the phone instead of saving), plus the
+   video's Studio Languages and Details pages. Give these links every time, unasked (user 07.12.2026).
+   The files must sit in a folder the media server serves (config `media_url`, `media_config`).
 
 `$D` is the dub Python. A changed line: edit the .srt and "text" in manifest.json, then steps 5, 4, 6.
 

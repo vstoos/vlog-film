@@ -326,7 +326,8 @@ For a language the user wants heard, not read: `references/dubbing.md`. The voic
 `dub.py gen`, `dub_check.py` catches the model's glitches take by take, `dub_regen.py` replaces what
 failed, and `dub.py mix` builds the track and prints what to listen to. Fix pronunciation in `say.json`.
 Voice-over for silent footage (dash-cam clips) takes the same route in Ukrainian, written as subtitles.
-Do not call a dub clean from the checks alone: the user's ear is the last step.
+Do not call a dub clean from the checks alone: the user's ear is the last step. When the user adds tracks in Studio, give them `handoff_links.py` output every time: listen and download
+links for each track and the video's Studio pages.
 
 ### 8. Shorts
 
