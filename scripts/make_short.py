@@ -130,7 +130,7 @@ def words(src, lang, path):
     gpu = vf.cuda_index()
     wav = path + ".wav"
     subprocess.run([vf.FFMPEG, "-v", "error", "-y", "-i", src, "-ac", "1", "-ar", "16000", wav], check=True)
-    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=lang)
+    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=lang)
     am, meta = whisperx.load_align_model(language_code=lang, device="cuda:%d" % gpu)
     audio = whisperx.load_audio(wav)
     res = whisperx.align(model.transcribe(audio, batch_size=8, language=lang)["segments"], am, meta, audio,

@@ -171,7 +171,7 @@ def main():
     checks = json.load(open(path, encoding="utf-8")) if os.path.exists(path) else {}
     dub.load_say(out, lang)
     gpu = cfg.cuda_index()
-    model = whisperx.load_model(cfg.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=lang)
+    model = whisperx.load_model(cfg.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=cfg.whisper_compute(gpu), language=lang)
     align, meta = whisperx.load_align_model(language_code=lang, device="cuda:%d" % gpu)
 
     def hear(a):

@@ -131,6 +131,9 @@ def cuda_index(min_free_gb=None):
     if n == 0:
         raise SystemExit("No CUDA GPU found: WhisperX needs an NVIDIA GPU (or edit the scripts for CPU).")
     need = float(min_free_gb if min_free_gb is not None else (get("gpu_min_free_gb") or 6))
+    # a small card (under 12 GB) runs WhisperX in int8 (whisper_compute()): large-v3 + alignment peaked at
+    # 4.7 GB on the 3060 Laptop (07.12.2026), so 5 GB free is enough there ("gpu_min_free_gb_small")
+    need_small = min(need, float(get("gpu_min_free_gb_small") or 5))
     # Free memory from nvidia-smi, matched by UUID: on Windows (WDDM) torch.cuda.mem_get_info() reports
     # almost the whole card free while another process holds 23 GB of it (checked 22.11.2026), and
     # nvidia-smi numbers the cards differently from CUDA.
@@ -144,9 +147,10 @@ def cuda_index(min_free_gb=None):
             smi[u.lower().replace("gpu-", "")] = (float(total) - float(used)) / 1024
     except Exception as e:
         print("nvidia-smi failed (%s); falling back to torch's numbers" % e, file=sys.stderr)
-    free = {}
+    free, small = {}, {}
     for i in range(n):
         p = torch.cuda.get_device_properties(i)
+        small[i] = p.total_memory < 12 * 2**30
         u = str(getattr(p, "uuid", "")).lower().replace("gpu-", "")
         if u in smi:
             free[i] = smi[u]
@@ -156,15 +160,50 @@ def cuda_index(min_free_gb=None):
     g = get("gpu")
     if g not in (None, ""):
         g = int(g)
-        if free.get(g, 0) < need:
+        want = need_small if small.get(g) else need
+        if free.get(g, 0) < want:
             print("WARNING: forced CUDA %d has only %.1f GB free (want %.1f): another job is on it"
-                  % (g, free.get(g, 0), need), file=sys.stderr)
+                  % (g, free.get(g, 0), want), file=sys.stderr)
         return g
-    best = max(free, key=free.get)
-    if free[best] < need:
+    ok = [i for i in free if free[i] >= (need_small if small[i] else need)]
+    best = max(ok or free, key=free.get)
+    if not ok:
         raise SystemExit("No GPU has %.1f GB free (best: CUDA %d, %.1f GB). Another job holds the cards: "
                          "check nvidia-smi, wait or ask the user; set VF_GPU to force one." % (need, best, free[best]))
     return best
+
+
+def whisper_compute(gpu):
+    """WhisperX compute_type for CUDA device `gpu`: config/VF_WHISPER_COMPUTE, else float16 on a card of
+    12 GB or more and int8_float16 on a smaller one (fits large-v3 on a 6 GB 3060 Laptop, 07.12.2026;
+    the transcript of a 2-minute test matched float16). So a small second card can take speech
+    recognition while the big one dubs."""
+    c = get("whisper_compute")
+    if c:
+        return c
+    import torch
+    return "float16" if torch.cuda.get_device_properties(int(gpu)).total_memory >= 12 * 2**30 else "int8_float16"
+
+
+def asr_check(segments, compute, what=""):
+    """After an int8 WhisperX run, warn when the result looks weak (user 07.12.2026: if the quality is poor,
+    repeat on the 3090 in 16-bit). Measure: the aligner's word scores; a weak run has a low mean or many
+    words under 0.3. Returns True when the run should be repeated. Repeat with
+    VF_WHISPER_COMPUTE=float16 and the big card (gpu_slot.py run 3090)."""
+    import sys
+    sc = [w.get("score", w.get("p")) for s in segments for w in s.get("words", [])]
+    sc = [x for x in sc if x is not None]
+    if not sc:
+        return False
+    mean = sum(sc) / len(sc)
+    low = sum(x < 0.3 for x in sc) / len(sc)
+    print("ASR %s: %d words, mean score %.2f, %.0f%% under 0.3 (%s)" % (what, len(sc), mean, 100 * low, compute),
+          file=sys.stderr)
+    weak = compute.startswith("int8") and (mean < float(get("asr_min_score") or 0.5) or low > 0.2)
+    if weak:
+        print("WARNING: weak int8 transcript%s: repeat on the 3090 in float16 "
+              "(gpu_slot.py run 3090 ..., VF_WHISPER_COMPUTE=float16)" % (" of " + what if what else ""), file=sys.stderr)
+    return weak
 
 
 def torch_dlls():

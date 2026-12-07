@@ -26,7 +26,7 @@ os.makedirs(out_dir, exist_ok=True)
 gpu = vf.cuda_index()
 dev = "cuda:%d" % gpu
 
-model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=LANG)
+model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=LANG)
 align_model, meta = whisperx.load_align_model(language_code=LANG, device=dev)
 
 clips = sorted(glob.glob(os.path.join(clips_dir, "*.MOV")) + glob.glob(os.path.join(clips_dir, "*.mov")))
@@ -40,6 +40,7 @@ for path in clips:
     audio = whisperx.load_audio(path)
     res = model.transcribe(audio, batch_size=16, language=LANG)
     res = whisperx.align(res["segments"], align_model, meta, audio, dev)
+    vf.asr_check(res["segments"], vf.whisper_compute(gpu), name)
     segments = [{
         "start": s.get("start"), "end": s.get("end"), "text": s["text"].strip(),
         "words": [{"w": w["word"], "s": w.get("start"), "e": w.get("end"), "p": w.get("score")}

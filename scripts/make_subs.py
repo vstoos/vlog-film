@@ -27,11 +27,12 @@ def transcribe(film, out_dir, lang):
     wav = os.path.join(out_dir, "film_16k.wav")
     subprocess.run([vf.FFMPEG, "-v", "error", "-y", "-i", film, "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
     gpu = vf.cuda_index()
-    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=lang)
+    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=lang)
     audio = whisperx.load_audio(wav)
     segs = model.transcribe(audio, batch_size=8, language=lang)["segments"]
     am, meta = whisperx.load_align_model(language_code=lang, device="cuda:%d" % gpu)
     res = whisperx.align(segs, am, meta, audio, "cuda:%d" % gpu)
+    vf.asr_check(res["segments"], vf.whisper_compute(gpu), wav)
     words = []
     for s in res["segments"]:
         for w in s["words"]:

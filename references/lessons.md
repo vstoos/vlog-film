@@ -165,6 +165,14 @@ Each of these cost a render or a round of user notes. They are why the pipeline 
   left ten dub and speech-recognition jobs waiting for 15 minutes. Pick the encoder per job instead: NVENC on
   the card whose encoder is less busy (the 3060 first, it is rarely needed for CUDA), the other card only
   when it has VRAM to spare (vLLM can hold 90% of it), and the CPU only when both cards already encode.
+- **Two places for speech recognition (user 07.12.2026).** WhisperX large-v3 in int8 (`int8_float16`) fits
+  the 6 GB 3060 Laptop: a 2-minute Ukrainian test peaked at 4.7 GB with alignment, mean word score 0.88, the
+  text right. So the small card transcribes and checks dubs while Higgs dubs on the 3090.
+  `vfconfig.whisper_compute(gpu)` gives int8 on a card under 12 GB and float16 on a big one
+  (`whisper_compute` / VF_WHISPER_COMPUTE overrides); `cuda_index()` wants only `gpu_min_free_gb_small`
+  (default 5) free on a small card. `vfconfig.asr_check()` prints the mean aligner score after each run and
+  warns on a weak int8 transcript (mean under 0.5 or over 20% of words under 0.3): if the quality is poor,
+  repeat it on the 3090 in float16 (user's rule).
 - **Sharing the CPU.** When another session is busy, start a long render at below-normal priority
   (`$p = Start-Process ... -PassThru; $p.PriorityClass = 'BelowNormal'`; child processes inherit it)
   instead of waiting for the CPU to be free.

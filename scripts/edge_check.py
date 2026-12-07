@@ -38,7 +38,7 @@ for i, (c, a, b) in enumerate(ranges):
 edges = TEST or sorted(set(edges))
 
 gpu = vf.cuda_index()
-model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=LANG)
+model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=LANG)
 am, meta = whisperx.load_align_model(language_code=LANG, device="cuda:%d" % gpu)
 
 

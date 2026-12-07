@@ -63,7 +63,7 @@ def main():
     wav = os.path.join(CHECK, "film.wav")
     subprocess.run([vf.FFMPEG, "-v", "error", "-y", "-i", sys.argv[2], "-vn", "-ac", "1", "-ar", "16000", wav], check=True)
     gpu = vf.cuda_index()
-    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=vf.LANGUAGE)
+    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=vf.LANGUAGE)
     am, meta = whisperx.load_align_model(language_code=vf.LANGUAGE, device="cuda:%d" % gpu)
     audio = whisperx.load_audio(wav)
     res = whisperx.align(model.transcribe(audio, batch_size=8, language=vf.LANGUAGE)["segments"], am, meta, audio,

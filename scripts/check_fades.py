@@ -52,7 +52,7 @@ def main():
     vf.torch_dlls()
     import whisperx
     gpu = vf.cuda_index()
-    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type="float16", language=vf.LANGUAGE)
+    model = whisperx.load_model(vf.WHISPER_MODEL, "cuda", device_index=gpu, compute_type=vf.whisper_compute(gpu), language=vf.LANGUAGE)
     wav = os.path.join(PROJ, "film_check", "fw.wav")
     out = []
     for kind, prod, a, b, edge in wins:
