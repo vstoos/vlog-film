@@ -38,7 +38,7 @@ for path in clips:
         continue
     t = time.time()
     audio = whisperx.load_audio(path)
-    res = model.transcribe(audio, batch_size=16, language=LANG)
+    res = model.transcribe(audio, batch_size=16 if vf.whisper_compute(gpu) == "float16" else 8, language=LANG)
     res = whisperx.align(res["segments"], align_model, meta, audio, dev)
     vf.asr_check(res["segments"], vf.whisper_compute(gpu), name)
     segments = [{
