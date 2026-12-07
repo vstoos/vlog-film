@@ -158,6 +158,13 @@ Each of these cost a render or a round of user notes. They are why the pipeline 
   `CUDA_DEVICE_ORDER=PCI_BUS_ID` NVENC's `-gpu N` is nvidia-smi's card N (tested 07.11.2026 by
   session counts); encode_slots() sets it. On the TeslaCam film both cards were 50-60% busy encoding for
   another session, so the check gave one slot, not four.
+- **An encode does not take a card (user 07.12.2026).** NVENC is its own chip: a render or encode on NVENC
+  runs next to Higgs dubbing or WhisperX on the same card without slowing them, and needs only a little VRAM
+  (0.5-2 GB with libplacebo). So when sessions share the cards through a lock or queue, renders and encodes
+  must not hold a card's lock: one make_short render holding the 3090 (encoder 63%, CUDA 10%, 0.4 GB used)
+  left ten dub and speech-recognition jobs waiting for 15 minutes. Pick the encoder per job instead: NVENC on
+  the card whose encoder is less busy (the 3060 first, it is rarely needed for CUDA), the other card only
+  when it has VRAM to spare (vLLM can hold 90% of it), and the CPU only when both cards already encode.
 - **Sharing the CPU.** When another session is busy, start a long render at below-normal priority
   (`$p = Start-Process ... -PassThru; $p.PriorityClass = 'BelowNormal'`; child processes inherit it)
   instead of waiting for the CPU to be free.

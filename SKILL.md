@@ -211,7 +211,8 @@ python $K/filmkit.py <project>/project.py                        # renders inser
 python $K/render_final.py <project>/film <name> <footage>/<Name>_HLG.mp4   # long: run in background
 ```
 
-Before a heavy GPU job (render, WhisperX, dubbing) run `nvidia-smi`: card numbers change between
+Renders and encodes run on NVENC and do not need the card to themselves: start them next to WhisperX or
+dubbing (references/lessons.md, "An encode does not take a card"). Before a heavy GPU job (render, WhisperX, dubbing) run `nvidia-smi`: card numbers change between
 sessions and differ between tools, and other jobs may hold a card (references/lessons.md, "GPUs and
 hardware encoders"). `filmkit.py --no-media` only rewrites the .mlt (seconds). The render prints loudness, duration,
 codec/HDR tags and a green-frame count: expect about -14 LUFS, Main 10, arib-std-b67, bt2020, 0 green.
