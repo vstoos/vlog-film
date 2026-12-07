@@ -318,6 +318,13 @@ def video_src(clip):
     return blurred if os.path.exists(blurred) else "%s/%s.MOV" % (SRC, clip)
 
 
+def audio_src(clip):
+    """The clip's sound: the original in SRC, or for a clip made elsewhere (a voice-over talk clip
+    with no file in SRC, crash-insurance 07.12.2026) the file CLIP_SRC points at."""
+    orig = "%s/%s.MOV" % (SRC, clip)
+    return orig if os.path.exists(orig) else video_src(clip)
+
+
 def rotated(clip):
     out = subprocess.run([vf.FFPROBE, "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream_side_data=rotation", "-of", "csv=p=0", "%s/%s.MOV" % (SRC, clip)],
@@ -358,7 +365,7 @@ def words(clip):
 def envelope(clip):
     """Loudness in dB every 10 ms, and the 'quiet' threshold (room/engine floor + 10 dB)."""
     if clip not in _env:
-        raw = subprocess.run([vf.FFMPEG, "-v", "error", "-i", "%s/%s.MOV" % (SRC, clip), "-vn", "-ac", "1",
+        raw = subprocess.run([vf.FFMPEG, "-v", "error", "-i", audio_src(clip), "-vn", "-ac", "1",
                               "-ar", "8000", "-f", "s16le", "-"], capture_output=True, check=True).stdout
         x = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
         hop, win = 80, 160
@@ -373,7 +380,7 @@ def voice_lufs(clip, ranges):
     """Integrated loudness (EBU R128) of just these pieces of the clip's sound, joined."""
     # aselect ignores its expression on these files, so cut the pieces out in numpy instead
     sr = 48000
-    raw = subprocess.run([vf.FFMPEG, "-v", "error", "-i", "%s/%s.MOV" % (SRC, clip), "-vn", "-ac", "2",
+    raw = subprocess.run([vf.FFMPEG, "-v", "error", "-i", audio_src(clip), "-vn", "-ac", "2",
                           "-ar", str(sr), "-f", "s16le", "-"], capture_output=True, check=True).stdout
     x = np.frombuffer(raw, np.int16).reshape(-1, 2)
     joined = np.concatenate([x[int(lo * sr):int(hi * sr)] for lo, hi in ranges])
