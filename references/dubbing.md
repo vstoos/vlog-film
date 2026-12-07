@@ -91,6 +91,12 @@ every run, and that the card is free (references/lessons.md, "GPUs and hardware 
 
 `$D` is the dub Python. A changed line: edit the .srt and "text" in manifest.json, then steps 5, 4, 6.
 
+- **The first take is skipped at mix, and a take cut short is flagged (07.12.2026).** Since gen numbers takes
+  from 1, a line's first take is takes/NNN_1.wav; mix (and any helper that ranks takes) must skip it, not only
+  the old NNN_0 (`dub.first_take()`): for one day mix still chose it on 30% of lines. dub_check flags
+  "missing" when 2+ words are lost at the very end ("about three hundred" for "about 324 kilometres" scored
+  0.875 with no flag), and a noise-floor prune must never keep a cut take over a whole one.
+
 ## What the model gets wrong, and what catches it
 
 Higgs traps found while wiring it in:

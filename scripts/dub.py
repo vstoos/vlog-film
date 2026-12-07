@@ -361,6 +361,11 @@ def level_gain(line, orig, sr, osr, most=8.0):
     return min(g, 0.98 / max(np.abs(line).max(), 1e-6))
 
 
+def first_take(f):
+    """A line's first generated take: takes/NNN_0.wav (before 06.12.2026) or takes/NNN_1.wav (gen since then)."""
+    return bool(re.search(r"[\\/]takes[\\/]\d{3}_[01]\.wav$", f))
+
+
 def take_rank(f, m):
     """Sort key for a sentence's takes: fewest flags, best word match, then the shortest: the longer
     one is more often padded with run-on, and picking the length nearest the cue chose exactly those."""
@@ -499,8 +504,10 @@ def mix(a):
     free = a.start
     timing = []   # (cue start, start lateness, end past the last cue's end)
     glitches = []
-    # a first take (*_0.wav, made before 06.12.2026) is never chosen while the sentence has another (user 06.12.2026)
-    bests = [max([f for f in m["takes"] if not f.endswith("_0.wav")] or m["takes"], key=lambda f: take_rank(f, m))
+    # the first take of a line is never chosen while the line has another (user 06.12.2026: "the first take is
+    # almost always faulty, the first version takes the second take"): *_0.wav before 06.12.2026, takes/NNN_1.wav
+    # since gen numbers takes from 1. Przemysl S3 07.12.2026: 4 of 5 bad picks were NNN_1.
+    bests = [max([f for f in m["takes"] if not first_take(f)] or m["takes"], key=lambda f: take_rank(f, m))
              for m in man]
     takes = [load(f) for f in bests]
     talk = talk_mask(orig, osr)

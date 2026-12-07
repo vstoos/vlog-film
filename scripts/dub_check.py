@@ -56,10 +56,15 @@ def compare(want, heard_text, lang):
               for t in {heard_text, clock}), key=lambda s: s.ratio())
     heard = sm.b
     missing = extra = 0
-    for tag, a, b, c, d in sm.get_opcodes():
+    ops = sm.get_opcodes()
+    for tag, a, b, c, d in ops:
         if tag != "equal":
             missing += b - a
             extra += d - c
+    # words lost at the very end: a take cut short reads as a whole sentence (Przemysl S3 EN 07.12.2026:
+    # "about three hundred" for "about 324 kilometres", score 0.875 and no flag, so mix chose it)
+    tail = ops[-1][2] - ops[-1][1] if ops and ops[-1][0] in ("delete", "replace") and ops[-1][2] == len(want) else 0
+    compare.tail = tail
     return round(sm.ratio(), 3), missing, extra, heard
 
 
@@ -196,7 +201,7 @@ def main():
             score, missing, extra, heard_words = compare(want, heard, lang)
             flags = []
             if len(want) >= MIN_WORDS:
-                if missing >= max(2, len(want) * 0.3):
+                if missing >= max(2, len(want) * 0.3) or getattr(compare, "tail", 0) >= 2:
                     flags.append("missing")
                 if extra >= max(3, len(want) * 0.3) or repeated(want, heard_words):
                     flags.append("extra")
