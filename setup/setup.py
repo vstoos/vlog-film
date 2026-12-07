@@ -7,6 +7,10 @@ usage:
                                    download the licence-plate model and write config.json
   --python <path>                  use an existing Python (venv) that already has the packages
   --plate-model <path>             use an already downloaded plate model instead of downloading
+  --with-media-search              optional: with --install, also create the footage-search venv
+                                   (<media_search>/.venv: torch, transformers, sentence-transformers, ~5 GB);
+                                   the index itself is built later, see references/media_search.md
+  --media-search <folder>          where the footage index lives (default ~/media-search); saved in config.json
 
 Uses only the Python standard library, so it runs with any Python 3.10+ before the venv exists.
 Tested on Windows 11 with an NVIDIA RTX GPU. On macOS / Linux it checks and prints the commands
@@ -30,6 +34,7 @@ FACE_URL = ("https://github.com/opencv/opencv_zoo/raw/main/models/face_detection
             "face_detection_yunet_2023mar.onnx")
 FACE = os.path.join(SKILL, "models", "face", "face_detection_yunet_2023mar.onnx")
 TORCH_INDEX = "https://download.pytorch.org/whl/cu128"
+MEDIA_TORCH_INDEX = "https://download.pytorch.org/whl/cu130"   # footage-search venv, tested with torch 2.14.1
 WIN = platform.system() == "Windows"
 INSTALL = "--install" in sys.argv
 
@@ -162,7 +167,35 @@ def main():
         say(os.path.exists(r"C:\Windows\Fonts\segoeuib.ttf"), "Segoe UI fonts")
     cfg.setdefault("language", "uk")
 
-    if INSTALL or not os.path.exists(cfg_path) or _arg("--python") or _arg("--plate-model"):
+    # --- optional: text search over the footage archive (not counted as missing) -----------------
+    want = "--with-media-search" in sys.argv or bool(_arg("--media-search"))
+    ms = _arg("--media-search") or cfg.get("media_search") or (os.path.expanduser("~/media-search") if want else None)
+    if ms:
+        mpy = os.path.join(ms, ".venv", "Scripts" if WIN else "bin", "python" + (".exe" if WIN else ""))
+        if INSTALL and want and not os.path.exists(mpy):
+            print("    creating the footage-search venv %s (torch + transformers, ~5 GB) ..." % os.path.dirname(os.path.dirname(mpy)))
+            os.makedirs(ms, exist_ok=True)
+            subprocess.run([sys.executable, "-m", "venv", os.path.join(ms, ".venv")], check=True)
+            subprocess.run([mpy, "-m", "pip", "install", "-U", "pip"], check=True)
+            subprocess.run([mpy, "-m", "pip", "install", "torch", "torchvision", "--index-url", MEDIA_TORCH_INDEX], check=True)
+            subprocess.run([mpy, "-m", "pip", "install", "-r", os.path.join(SKILL, "setup", "requirements_media.txt")],
+                           check=True)
+        venv_ok = os.path.exists(mpy) and "ok" in out([mpy, "-c", "import torch, transformers, sentence_transformers; print('ok')"])
+        idx = os.path.exists(os.path.join(ms, "index.db"))
+        hint = ("run: python setup/setup.py --install --with-media-search" if not venv_ok else
+                "build it: python scripts/media_search/inventory.py, then python scripts/media_search/control.py start "
+                "(hours; holds a GPU)")
+        print("[%s] optional: footage search in %s (%s)%s" % (
+            "ok" if venv_ok and idx else "--", ms,
+            "venv ok" if venv_ok else "no venv", "" if venv_ok and idx else "   -> " + ("index not built yet; " if venv_ok else "") + hint))
+        if want or venv_ok:
+            cfg["media_search"] = ms
+            cfg.setdefault("media_roots", [os.path.expanduser("~/Videos")])
+    else:
+        print("[  ] optional: footage search not set up (references/media_search.md; "
+              "python setup/setup.py --install --with-media-search)")
+
+    if INSTALL or not os.path.exists(cfg_path) or _arg("--python") or _arg("--plate-model") or _arg("--media-search"):
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
         print("\nwrote %s" % cfg_path)

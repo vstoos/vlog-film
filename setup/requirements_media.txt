@@ -1,0 +1,8 @@
+# Footage search (optional): installed by setup.py --install --with-media-search into <media_search>/.venv
+# torch + torchvision come first from the PyTorch CUDA index (see setup.py MEDIA_TORCH_INDEX).
+# Tested 06.12.2026 with torch 2.14.1+cu130, transformers 5.24.1, sentence-transformers 6.3.0.
+transformers>=5.24
+sentence-transformers>=6.3
+accelerate
+numpy
+pillow
