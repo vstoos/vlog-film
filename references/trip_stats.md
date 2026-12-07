@@ -26,6 +26,14 @@ on screen was wrong or disputed once.
 - **Footage beats logger for times the logger cannot know** (end of trip with the car in D, waiting
   with the car parked in Sentry). Logger beats footage for times nobody filmed.
 
+- **A test drive of a car you do not own: reset its trip counter on camera first (user 07.12.2026).**
+  Before rolling, spend 30 s finding the trip reset and the battery % / range screens, reset the trip and
+  film the start values (%, km, outside temperature); film the same screens at the end. Without it the
+  number is not yours: the Lyriq trip counter, reset some time before the drive by the dealer, showed
+  43.5 kWh/100 km at -5 C; an owner then wrote he gets about 29 on the highway, and the film needed a
+  pinned correction and a reworked Short. If the counter cannot be reset, compute from the % used and
+  the km driven yourself, and say on screen which source the number comes from.
+
 ## 2. trip_stats.md in the project
 
 One file holds every number and where it came from, before anything goes on screen:
