@@ -63,7 +63,8 @@ def compare(want, heard_text, lang):
             extra += d - c
     # words lost at the very end: a take cut short reads as a whole sentence (Przemysl S3 EN 07.12.2026:
     # "about three hundred" for "about 324 kilometres", score 0.875 and no flag, so mix chose it)
-    tail = ops[-1][2] - ops[-1][1] if ops and ops[-1][0] in ("delete", "replace") and ops[-1][2] == len(want) else 0
+    # only words with nothing heard in their place: "12V" heard for "12 V" is a replace, not a cut (12V PL 07.12)
+    tail = ops[-1][2] - ops[-1][1] if ops and ops[-1][0] == "delete" and ops[-1][2] == len(want) else 0
     compare.tail = tail
     return round(sm.ratio(), 3), missing, extra, heard
 
