@@ -44,6 +44,8 @@ VOICE_MEASURE_HP = 200.0  # Hz, the voice level is measured above this, so a cli
 
 CLIP_FRAME, CLIP_SPEED, PORTRAIT_BAND = {}, {}, {}
 CLIP_SRC = {}   # clip -> landscape picture file used as is: no plate blur, no portrait handling (TeslaCam, burn_in output)
+AUDIO_SRC = {}  # clip -> sound file used only for analysis (pause finding, voice level), e.g. AI-separated
+                # vocals of a clip recorded among cicadas: the noise hid the pauses (crash-insurance 08.12.2026)
 HOOK, EDL, MUSIC = [], [], {}
 MAKE_STILLS = None
 SECOND_LANG = None   # e.g. "pl": every caption, card and title is shown in the film's language and in this one
@@ -321,6 +323,8 @@ def video_src(clip):
 def audio_src(clip):
     """The clip's sound: the original in SRC, or for a clip made elsewhere (a voice-over talk clip
     with no file in SRC, crash-insurance 07.12.2026) the file CLIP_SRC points at."""
+    if clip in AUDIO_SRC:
+        return AUDIO_SRC[clip]
     orig = "%s/%s.MOV" % (SRC, clip)
     return orig if os.path.exists(orig) else video_src(clip)
 

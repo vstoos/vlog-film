@@ -56,6 +56,14 @@ Each of these cost a render or a round of user notes. They are why the pipeline 
   the voice on some clips; fine on one), -8/-12 alone (too little). Make before/after samples per clip (12 s
   original, 12 s processed, level-matched) and let the user choose; the project's tools/denoise.py and
   tools/nr_profile.py in C:/Data/helm2-video are the working version.
+- Loud cicadas / passing cars under an outdoor talk (crash-insurance, 08.12.2026): Demucs htdemucs_ft put the
+  cicadas into "vocals" (pause floor only -5 dB), useless. DeepFilterNet (`deep-filter.exe -D`) on the whole clip:
+  voice level kept (<0.5 dB under 4 kHz), noise in word gaps -12 dB. Film sound = clean + (original - clean) at
+  -12 dB, so it still sounds outdoors; original - clean alone is the bed for the dubs. The noise had also hidden
+  the pauses: WhisperX stretched sentence-final words over the silence after them (one "ремонту." 3.3 s). Re-run
+  WhisperX on the clean voice, trim each word to its voiced frames and split it at silences over 0.34 s
+  (C:/Data/crash-insurance-video/tools/tighten_words.py), and give filmkit the clean voice as `AUDIO_SRC[clip]`
+  for its envelope: pauses over 0.8 s left inside kept speech went to 0, chopped words at joints 19 -> 12.
 - The final render is loudness-normalised to -14 LUFS (two-pass loudnorm, linear). After levelling,
   neighbouring sections should be within 1-2 dB; check the ones the user complained about.
 - Music sits at -15 dB, rises under the last words before an insert and fades under the first
