@@ -46,6 +46,11 @@ def srt(path):
     return cues
 
 
+# Closing quotes or brackets after a sentence's last mark: `Clean windshield."` still ends the sentence.
+# Without this a quoted line was joined with the next cue, another speaker's (Lyriq EN, 08.12.2026).
+CLOSE = "[\"'»”’)]*"
+
+
 def sentences(cues, gap=0.8, longest=9.0):
     """Join cues into sentences: (start, end_of_last_cue, text).
 
@@ -55,7 +60,8 @@ def sentences(cues, gap=0.8, longest=9.0):
     split there, the dub stops mid-phrase."""
     out, cur = [], None
     for s, e, t in cues:
-        if cur and (s - cur[1] < gap or not re.search(r"[.,:;!?…]$", cur[2])) and not re.search(r"[.!?…]$", cur[2]) \
+        if cur and (s - cur[1] < gap or not re.search(r"[.,:;!?…]" + CLOSE + "$", cur[2])) \
+                and not re.search(r"[.!?…]" + CLOSE + "$", cur[2]) \
                 and not (cur[1] - cur[0] >= longest and cur[2].endswith(",")):
             cur = (cur[0], e, cur[2] + " " + t)
         else:

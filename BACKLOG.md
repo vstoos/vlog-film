@@ -549,3 +549,26 @@ clean-up each upload.
     (cos 0.9999999). With HF_HUB_OFFLINE=1 an incomplete new snapshot fails with "Can't load image processor".
     The fix is to run once online.
 - How bad: low.
+
+## Try Cohere Transcribe 2.0 as a WhisperX alternative (idea, 07.12.2026)
+- What: Cohere released Transcribe 2.0 (open, Apache 2.0, also a Nano size) on 07.12.2026.
+- The first version (cohere-transcribe-03-2026) had 14 languages: Polish and English yes, NO Ukrainian. It also had no word timestamps.
+- Our pipeline needs word timings: cuts, captions, transcribe_window, Shorts words.json.
+- So first check the 2.0 model card for Ukrainian and timestamps.
+- If it has neither, it can still help in one place: dub_check on EN/PL takes, which compares text only.
+- Test: the same 20 takes plus one film window, scored against WhisperX large-v3 (WER, and names and numbers).
+- Severity: low, an improvement only. WhisperX works.
+
+## Speaker separation for two-voice films (idea, user 08.12.2026)
+- What: in films with two speakers (Lyriq, with Vova), which voice speaks each line is marked by hand (D:/Data/lyriq-video/sc_mini/subs/vova_windows.json).
+- WhisperX already ships speaker diarization (pyannote, `whisperx.diarize`). It is not used in the skill's scripts (grep: no "diariz").
+- It needs a Hugging Face token and accepting the pyannote model terms. The user does that themselves; the token is never printed or committed.
+- Test: diarize the SC mini-film and compare with vova_windows.json.
+- The Cohere v1 model has no diarization. A community fine-tune (syvai/cohere-transcribe-diarize) claims it, untested on UA.
+- Severity: medium. It saves manual work on every two-voice dub.
+
+- dub.py gen joins a cue that ends with a closing quote (`."`) with the next cue into one sentence, even when the next
+  cue is another speaker's: Lyriq Super Cruise mini-film EN, `Ah, "Front camera blocked. Clean windshield."` + Vova's
+  next line became one user-voice line (8.12.2026, worked around by dropping the quotes in the srt). Sentence-end test
+  should accept `."` / `!"` / `?"`. Medium: silently loses a second speaker in two-voice dubs.
+  Fixed 09.12.2026: sentences() also ends a sentence at a closing quote or bracket after the end mark.
